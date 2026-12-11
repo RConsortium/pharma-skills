@@ -33,7 +33,7 @@ RULES = [
 ]
 
 FUNC_DEF = re.compile(r"(?:<-|=)\s*function\s*\(")
-LIB = re.compile(r"\b(?:library|require|requireNamespace)\s*\(\s*[\"']?([A-Za-z][\w.]*)")
+LIB = re.compile(r"\b(?:library|require|requireNamespace)\s*\(\s*(?:package\s*=\s*)?[\"']?([A-Za-z][\w.]*)")
 NS = re.compile(r"\b([A-Za-z][\w.]*):::?[A-Za-z_.]")
 BASE_PKGS = {"base", "stats", "utils", "graphics", "grDevices", "methods",
              "datasets", "tools", "parallel", "grid", "splines", "stats4", "compiler"}
