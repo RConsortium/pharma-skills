@@ -40,10 +40,14 @@ BASE_PKGS = {"base", "stats", "utils", "graphics", "grDevices", "methods",
 
 
 def strip_comment(line):
-    out, q = [], None
+    out, q, escaped = [], None, False
     for ch in line:
         if q:
-            if ch == q:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == q:
                 q = None
         elif ch in "\"'":
             q = ch
