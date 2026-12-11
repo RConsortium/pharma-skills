@@ -85,8 +85,8 @@ def scan(root):
         rel = str(p.relative_to(root))
         try:
             lines = p.read_text(errors="replace").splitlines()
-        except OSError:
-            continue
+        except OSError as exc:
+            raise OSError(f"Cannot scan {rel}: {exc}") from exc
         if len(lines) > 1000:
             findings.append(("F3", "Minor", f"Long file ({len(lines)} lines)", rel, 1, ""))
         for n, raw in enumerate(lines, 1):
