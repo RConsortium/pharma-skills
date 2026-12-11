@@ -15,7 +15,7 @@ SKIP_DIRS = {".git", "renv", ".Rproj.user", "node_modules"}
 # (id, severity, description, regex)
 RULES = [
     ("E1", "Blocker", "Absolute/OS-specific path",
-     re.compile(r"""["'](?:/(?:home|mnt|opt|usr|data|projects?|net|nas|u\d*|Users)/|[A-Za-z]:[\\/]|\\\\[\w.-]+\\|~/)""")),
+     re.compile(r"""["'](?:/(?:home|mnt|opt|usr|data|projects?|net|nas|u\d*|Users)/|[A-Za-z]:[\\/]|(?:\\\\){1,2}[\w.-]+\\|~/)""")),
     ("E2", "Major", "Shell/OS-specific call or /tmp",
      re.compile(r"""\bsystem2?\s*\(|\bshell\s*\(|["']/tmp\b""")),
     ("D1", "Major", "Environment variable / option dependency",
