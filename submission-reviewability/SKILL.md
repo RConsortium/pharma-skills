@@ -37,7 +37,7 @@ documentation of method and options is missing.
 2. **Run the static scan** from the repository root (or wherever the skill is
    installed). Prefer R, since the user is an R user; fall back to Python if R
    is unavailable. Both scripts apply identical rules (base R / stdlib only):
-   `Rscript submission-reviewability/scripts/scan_submission.R <package_dir>`
+   `Rscript --vanilla submission-reviewability/scripts/scan_submission.R <package_dir>`
    `python3 submission-reviewability/scripts/scan_submission.py <package_dir> [--json]`
    (Only the Python version offers `--json`.) It is a heuristic text scan.
    Treat hits as candidates: open each file/line and confirm before reporting.
