@@ -3,6 +3,11 @@ name: group-sequential-design
 description: >
   Design group sequential clinical trials for survival endpoints (OS, PFS, DFS) with interim analyses,
   spending functions, boundaries, multiplicity, and event/enrollment prediction. Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, or enrollment/event timeline prediction for clinical trials.
+license: MIT
+compatibility: >
+  Requires R (>= 4.1) with gsDesign, gsDesign2, lrstat, graphicalMCP,
+  eventPred, ggplot2, jsonlite, and Python (>= 3.8) with python-docx.
+  R packages must be installed before the design script can run; see README.md.
 ---
 
 ## Bundled Resources
@@ -31,13 +36,13 @@ When the conversation gets long and context is compressed, preserve information 
 
 ## Workflow
 
-**Task Progress Tracking:** At the start of step 6 (after user confirms inputs), create a task checklist using `TaskCreate` for all remaining steps. Mark each task `in_progress` when starting and `completed` when done. Typical tasks:
+**Task Progress Tracking:** At the start of step 6 (after user confirms inputs), create a task checklist for all remaining steps using your environment's task-tracking tool (e.g., Claude Code's `TaskCreate`/`TodoWrite`) if available; otherwise maintain a plain markdown checklist and update it in each reply. Mark each task `in_progress` when starting and `completed` when done. Typical tasks:
 1. Write and run R design script (gsd_design.R)
 2. Check IA timing constraints
 3. Run verification simulation (gsd_verification.R)
 4. Generate Word report (gsd_report.py)
 
-This gives the user a visual progress indicator (spinner → checkmark) throughout the computation.
+This gives the user a visible progress indicator throughout the computation.
 
 **Pacing — one artifact per turn.** Do not bundle multiple major artifacts into a single response. Each of these is its own turn:
 - Writing `gsd_design.R` (then stop — let the tool result come back)
@@ -46,7 +51,7 @@ This gives the user a visual progress indicator (spinner → checkmark) througho
 - Running the verification
 - Writing the report
 
-When you call `Write` for a script, do not also include long reasoning or a parallel `Bash` execution in the same turn. Save explanations for the final report. This keeps each assistant turn well under the output token cap and avoids truncation.
+When you write a script file, do not also include long reasoning or execute it with a shell command in the same turn. Save explanations for the final report. This keeps each assistant turn well under the output token cap and avoids truncation.
 
 ---
 
@@ -182,11 +187,13 @@ When you call `Write` for a script, do not also include long reasoning or a para
 
 ---
 
-## AskUserQuestion
+## Collecting User Inputs
 
 Collect design parameters by asking **ONE question at a time**. Wait for the user's response before moving to the next question. **Do NOT provide defaults or recommendations.** Always present options and let the user choose.
 
-### AskUserQuestion Format
+If your environment provides a structured question tool (e.g., Claude Code's `AskUserQuestion`), use it with the lettered options below. Otherwise ask in plain text with the same A/B/C options — one question per message.
+
+### Question Format
 
 - **Write for a smart 16-year-old.** Plain English, no jargon, no R function names, no implementation details.
 - **Use concrete examples and analogies.** Instead of "information fraction", say "how far along the study is when you peek at the data."

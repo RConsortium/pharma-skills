@@ -20,7 +20,7 @@ Read this file after collecting user inputs and before writing R code. It contai
 
 ## R Environment
 
-Use the full path to `Rscript.exe` (or `Rscript` on macOS/Linux) as specified in the project's CLAUDE.md. Use base R pipe `|>` throughout (not `%>%`).
+Use the full path to `Rscript.exe` (or `Rscript` on macOS/Linux) as specified in your project instructions (e.g., `CLAUDE.md`, `AGENTS.md`, or equivalent). Use base R pipe `|>` throughout (not `%>%`).
 
 ---
 
