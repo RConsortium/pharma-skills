@@ -1,6 +1,6 @@
-# Group Sequential Design Skill for Claude Code
+# Group Sequential Design Skill
 
-A [Claude Code](https://claude.ai/code) skill that designs group sequential clinical trials for survival endpoints (OS, PFS, DFS). It collects trial parameters through a structured conversation, computes boundaries and sample sizes in R, verifies designs via simulation, and delivers a complete Word report — all within a single session.
+An [Agent Skills](https://agentskills.io)-format skill that designs group sequential clinical trials for survival endpoints (OS, PFS, DFS). It collects trial parameters through a structured conversation, computes boundaries and sample sizes in R, verifies designs via simulation, and delivers a complete Word report — all within a single session. Works with Claude Code, [Pi](https://github.com/badlogic/pi-mono), Codex, Cursor, and other compatible coding agents.
 
 ## Video Demo
 
@@ -56,11 +56,13 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 
 ## Requirements
 
-### R (>= 4.0)
+### R (>= 4.1)
 - [`gsDesign`](https://cran.r-project.org/package=gsDesign) — group sequential boundaries and sample size
 - [`gsDesign2`](https://cran.r-project.org/package=gsDesign2) — non-proportional hazards (AHR, analytical power)
 - [`lrstat`](https://cran.r-project.org/package=lrstat) — log-rank simulation for verification
 - [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) — multiplicity diagrams
+- [`eventPred`](https://cran.r-project.org/package=eventPred) — enrollment and event timeline prediction
+- [`ggplot2`](https://cran.r-project.org/package=ggplot2) — plots used in examples
 - [`jsonlite`](https://cran.r-project.org/package=jsonlite) — JSON I/O
 
 ### Python (>= 3.8)
@@ -68,21 +70,19 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 
 ## Installation
 
-1. Copy the `group-sequential-design/` folder into your project's `.claude/skills/` directory:
+1. Install with `npx skills add RConsortium/pharma-skills --skill group-sequential-design --agent <your-agent>`, or copy the `group-sequential-design/` folder into your agent's skills directory (Claude Code: `.claude/skills/`; Pi and other Agent Skills-compatible agents: `.agents/skills/` in a project or `~/.agents/skills/` globally):
    ```
    your-project/
-   └── .claude/
-       └── skills/
-           └── group-sequential-design/
-               ├── SKILL.md
-               ├── reference.md
-               ├── examples.md
-               ├── post_design.md
-               ├── scripts/
-               │   ├── compute_event_prob.R
-               │   └── gsd_report_template.py
-               └── evals/
-                   └── evals.json
+   └── .claude/skills/          # or .agents/skills/ for Pi and others
+       └── group-sequential-design/
+           ├── SKILL.md
+           ├── reference.md
+           ├── examples.md
+           ├── post_design.md
+           ├── scripts/
+           │   ├── compute_event_prob.R
+           │   └── gsd_report_template.py
+           └── LICENSE
    ```
 
 2. Install the required R packages:
@@ -95,16 +95,16 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
    pip install python-docx
    ```
 
-4. Set the Rscript path in your project's `CLAUDE.md`:
+4. Tell your agent where `Rscript` lives — e.g., in your project's `CLAUDE.md`, `AGENTS.md`, or equivalent instructions file:
    ```markdown
    **Rscript path**: /path/to/Rscript
    ```
 
 ## Usage
 
-Invoke the skill in Claude Code by either:
+Invoke the skill by either:
 
-- Typing `/group-sequential-design`
+- Using your agent's skill command (e.g., `/group-sequential-design` in Claude Code, `/skill:group-sequential-design` in Pi)
 - Describing a trial design task naturally, e.g.:
 
 > "Design a Phase 3 trial for first-line metastatic NSCLC with co-primary PFS and OS, 1:1 randomization, target HR 0.70 for OS"
@@ -115,13 +115,12 @@ The skill will guide you through the remaining parameters interactively.
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `SKILL.md` | 575 | Main entry point — Q&A workflow, 11-step design process, decision rules |
-| `reference.md` | 1088 | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
-| `examples.md` | 1753 | R code examples organized by design pattern |
-| `post_design.md` | 169 | IA timing checks, verification simulation procedure, pass/fail criteria |
+| `SKILL.md` | ~620 | Main entry point — Q&A workflow, 11-step design process, decision rules |
+| `reference.md` | ~1090 | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
+| `examples.md` | ~1750 | R code examples organized by design pattern |
+| `post_design.md` | ~230 | IA timing checks, verification simulation procedure, pass/fail criteria |
 | `scripts/compute_event_prob.R` | — | Event probability computation helper |
 | `scripts/gsd_report_template.py` | — | Template-driven Word report generator |
-| `evals/evals.json` | — | Evaluation scenarios for testing skill correctness |
 
 Files are read lazily during execution — only loaded when the workflow reaches the corresponding step.
 
