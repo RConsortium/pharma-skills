@@ -2,7 +2,9 @@
 name: group-sequential-design
 description: >
   Design group sequential clinical trials for survival endpoints (OS, PFS, DFS) with interim analyses,
-  spending functions, boundaries, multiplicity, and event/enrollment prediction. Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, or enrollment/event timeline prediction for clinical trials.
+  spending functions, boundaries, multiplicity, and event/enrollment prediction. Also recalculates
+  interim and final-analysis boundaries when actual event counts at a database lock differ from plan
+  (overrun/underrun). Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, enrollment/event timeline prediction, or boundary recalculation at actual event counts for clinical trials.
 license: MIT
 compatibility: >
   Requires R (>= 4.1) with gsDesign, gsDesign2, lrstat, graphicalMCP,
@@ -18,6 +20,7 @@ compatibility: >
 | `examples.md` | All R code examples organized by design pattern | When you need code for a specific pattern — read only the relevant section |
 | `post_design.md` | IA timing checks (warning messages, user options), verification procedure (pass criteria, lrsim code, log template) | After computing the design (step 6), before delivering |
 | `scripts/gsd_report_template.py` | Bundled Python report template — reads gsd_results.json, generates gsd_report.docx with zero hardcoded values | Step 9: copy to output dir and run (or extend for design-specific features) |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (interim IF vs planned FA target; FA remaining-alpha recalc; SAP checklist; anchors) | When the user supplies actual event counts from a database lock — skip the design workflow |
 
 Do NOT read these files upfront. Read them only when you reach the corresponding step.
 
@@ -64,6 +67,7 @@ When you write a script file, do not also include long reasoning or execute it w
    - Survival endpoints (time-to-event): OS, PFS, DFS, EFS
    - Single or co-primary endpoints; single or multiple nested populations (subgroup + ITT)
    - Pre-specified alpha spending, futility boundaries, multiplicity graphs
+   - Run-stage boundary recalculation at observed event counts (database-lock overruns/underruns with unchanged hypotheses) — see `analysis_time.md`
    - Non-proportional hazard evaluation as a sensitivity analysis on a fixed GSD
 
    **Out of scope — stop and explain.** If the user's request matches any of the patterns below, do NOT proceed with the GSD workflow. Instead, reply with the message template at the end of this step.
@@ -175,6 +179,16 @@ When you write a script file, do not also include long reasoning or execute it w
 - **Comparison table**: When the user requests a modification, automatically produce a before/after table showing all changed metrics. Bold improved values. Present before proceeding with verification.
 - **Ask before leaping**: When a structural change (merging IAs, changing triggers) makes parameters free or constrained differently, ask the user before re-deriving. See `reference.md` → "Design Iteration Guardrails".
 - **Over-powered hypotheses**: See `reference.md` → "Handling Over-Powered Hypotheses" for options (increase alpha vs accept derived power).
+
+### Run-Stage Recalculation (database lock with actual event counts)
+
+When the user provides actual event counts observed at an interim or final database lock — which
+in conventional practice include all events through the cutoff date and almost never equal the
+planned targets — do **not** run the 11-step design workflow. Read `analysis_time.md` and follow
+that procedure instead: interims spend at IF = observed events / **planned** FA event target;
+the final analysis is at t = 1 and spends all remaining alpha under MVN correlations
+`sqrt(min(d_j,d_k)/max(d_j,d_k))` computed from observed counts. Deliver the planned-vs-actual
+boundary table from `analysis_time.md` → "Output table format" and verify total spend = alpha.
 
 ### Sample Size and Study Duration
 

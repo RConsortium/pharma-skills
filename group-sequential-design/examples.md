@@ -1753,3 +1753,47 @@ log_lines <- c(
 # Append rows for each check...
 writeLines(log_lines, file.path(out_dir, "gsd_verification_log.md"))
 ```
+
+---
+
+## Run-Stage Boundary Recalculation at Actual Event Counts
+
+When a database lock yields observed event counts that differ from plan (overrun/underrun),
+recompute boundaries at observed information so total alpha is preserved exactly. Interim IF
+is anchored to the **planned** FA target; the FA spends all remaining alpha at t = 1 with
+MVN correlations `rho_jk = sqrt(min(d_j,d_k)/max(d_j,d_k))` from **observed** counts.
+Full math, SAP checklist, and self-check anchors: see `analysis_time.md`.
+
+```r
+# Planned: IA1 at 250, FA at 500 events (LD-OBF, one-sided alpha 0.025)
+# IA1 lock observed 290 events; FA lock observed 540 events
+D_plan <- 500; d1_obs <- 290; D_obs <- 540; alpha <- 0.025
+
+# --- Scenario 1: boundary at the interim (IF vs D_plan) ---
+x_ia <- gsDesign(k = 2, test.type = 1, alpha = alpha, sfu = sfLDOF,
+                n.I = c(d1_obs, D_plan), maxn.IPlan = D_plan)
+u1 <- x_ia$upper$bound[1]        # 2.72149 = qnorm(1 - sfLDOF(alpha, 290/500)$spend)
+
+# --- Scenario 2: boundary at the final analysis (t = 1, remaining alpha) ---
+spend_cum <- sfLDOF(alpha = alpha, t = d1_obs / D_plan)$spend   # cumulative spend probability
+fa <- gsDesign(k = 2, test.type = 1, alpha = alpha,
+               sfu = sfPoints, sfupar = c(spend_cum / alpha, 1),  # CUMULATIVE fractions, last = 1
+               n.I = c(d1_obs, D_obs), maxn.IPlan = D_obs)
+u2 <- fa$upper$bound[2]          # 1.98107 for D_obs = 540 (underrun D_obs = 460 -> 1.97438)
+
+# --- Verify H0 crossing probabilities sum to alpha exactly ---
+p_cross <- gsProbability(k = 2, theta = 0, n.I = c(d1_obs, D_obs),
+                         a = rep(-Inf, 2), b = c(u1, u2))$upper$prob[, 1]
+# p_cross: look1 = 0.003249 (= spend at IF 0.58), FA = 0.021751 (remaining alpha); sum = 0.025
+
+# Conditional power at the interim under the design alternative (HR = 0.7):
+gsCP(x = x_ia, theta = log(1 / 0.7) / 2, i = 1, zi = z_obs)  # planned FA info design; z_obs = interim Z
+```
+
+**Gotchas:**
+- `sfPoints`'s `sfupar` holds **cumulative** alpha fractions, not per-look increments;
+  the final element must be `1`.
+- `gsDesign` 4.x removed the old `update()` method — use `n.I`/`maxn.IPlan`/`sfPoints`.
+- Correlations are square roots of event ratios (half information -> rho = 0.707, not 0.5).
+- Each hypothesis at a shared lock has its own observed events and `D_plan`; recalculate
+  per hypothesis and refresh the multiplicity graph with `graphicalMCP::graph_update()`.
