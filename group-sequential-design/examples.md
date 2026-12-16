@@ -35,13 +35,15 @@ x <- gsSurv(
   hr        = 0.75,                 # Target HR
   hr0       = 1,                    # Null HR
   eta       = -log(1 - 0.05) / 12,  # Monthly dropout hazard from 5% annual
-  gamma     = c(5, 10, 15, 15),     # Enrollment rates/month per period
+  gamma     = c(15, 30, 30, 30),     # Enrollment rates/month per period
   R         = c(3, 3, 6, 12),       # Period durations (months)
   T         = NULL,                 # NULL: let gsSurv compute study duration
   minfup    = NULL,                 # NULL: let gsSurv compute min follow-up
   ratio     = 1                     # 1:1 randomization
 )
 ```
+
+With this ramp the trial enrolls N = 15×3 + 30×3 + 30×6 + 30×12 = **675** patients. Feasibility check first (see `reference.md` → "Sanity-check: events vs patient count"): 90% power at HR 0.75 requires ≈ 508 events at a single analysis (fixed-design Schoenfeld `4(z_α+z_β)²/ln²(HR)`; a group sequential design needs slightly more), while a slow ramp like `gamma = c(5, 10, 15, 15)` yields only N = 315 patients — fewer than the events required, so `gsSurv()` errors with *"With T = NULL and minfup = NULL, trial is under-powered for any follow-up duration"* regardless of follow-up length. Required events must be achievable under the planned N.
 
 ### Key Outputs
 
@@ -1491,7 +1493,7 @@ x <- gsSurv(
   sfu = sfLDOF,
   sfl = sfHSD, sflpar = -2,
   lambdaC = log(2)/12, hr = 0.75, eta = 0.001,
-  gamma = c(5, 10, 15), R = c(3, 3, 18),
+  gamma = c(15, 30, 30), R = c(3, 3, 18),  # N = 675; supports the ~508-event requirement
   T = NULL, minfup = NULL, ratio = 1
 )
 ```
