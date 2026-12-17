@@ -134,3 +134,36 @@ Files are read lazily during execution — only loaded when the workflow reaches
 ## License
 
 [MIT](LICENSE)
+
+## Token and cost model (hypothetical)
+
+If this slim variant is confirmed on par with the full documentation (see the eval data in
+RConsortium/pharma-skills#235), the saving is not one-time — agentic sessions re-prefill the
+loaded context on **every model call**. Inputs measured from the 30-run battery
+(10 task classes, same prompts, single runner model):
+
+| Measured | FAT (full docs) | SLIM (this branch) |
+|---|---:|---:|
+| Documentation loaded per design task | 66,429 B (SKILL.md + analysis_time.md) | 4,371 B (SKILL.md) |
+| ≈ tokens at ~3.5 bytes/token | ~19,000 | ~1,250 |
+| Assistant turns per task (= prefill multiplier) | 18.4 | 12.8 |
+| Doc-attributable prefill tokens per task | ~349,600 | ~16,000 |
+
+Delta ≈ **333,000 fewer prefill tokens per design task** — and the slim variant also took
+~5.6 fewer model calls (heavy doc reading costs turns, not just bytes). Output tokens are
+comparable (evals show identical answers), so the delta is prefill-side.
+
+Illustrative enterprise-tier pricing (adjust to your rate card; rates below are
+list-price placeholders, cache-hit at 10% of input price):
+
+| Premium tier | Uncached | Prompt-cached |
+|---|---:|---:|
+| Sonnet-class ($3/M in) | ~$1.00 / task | ~$0.10 / task |
+| Frontier-class ($15/M in) | ~$5.00 / task | ~$0.50 / task |
+| Frontier-class, per 1,000 tasks/yr | ~$5,000 / yr | ~$500 / yr |
+
+Assumptions and caveats: ~3.5 bytes/token approximation; byte counts from `git show` on the
+evaluated heads; turn counts measured with one runner model on specified prompts (the +5.6
+turn difference for FAT is measured under held-constant prompts but not isolated from
+model-side variance); single-task savings scale with session length, not task count alone;
+no claim that output quality differs. Numbers are engineering estimates, not a vendor quote.
