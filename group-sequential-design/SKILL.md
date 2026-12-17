@@ -7,7 +7,7 @@ description: >
   (overrun/underrun). Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, enrollment/event timeline prediction, or boundary recalculation at actual event counts for clinical trials.
 license: MIT
 compatibility: >
-  Requires R (>= 4.1) with gsDesign, gsDesign2, lrstat, graphicalMCP,
+  Requires R (>= 4.1) with gsDesign (>= 4.0), gsDesign2, lrstat, graphicalMCP,
   eventPred, ggplot2, jsonlite, and Python (>= 3.8) with python-docx.
   R packages must be installed before the design script can run; see README.md.
 ---

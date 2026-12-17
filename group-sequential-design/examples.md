@@ -1787,7 +1787,8 @@ p_cross <- gsProbability(k = 2, theta = 0, n.I = c(d1_obs, D_obs),
 # p_cross: look1 = 0.003249 (= spend at IF 0.58), FA = 0.021751 (remaining alpha); sum = 0.025
 
 # Conditional power at the interim under the design alternative (HR = 0.7):
-gsCP(x = x_ia, theta = log(1 / 0.7) / 2, i = 1, zi = z_obs)  # planned FA info design; z_obs = interim Z
+z_obs <- 2.0  # placeholder: observed Z at the interim from the lock
+gsCP(x = x_ia, theta = log(1 / 0.7) / 2, i = 1, zi = z_obs)  # planned FA info design
 ```
 
 **Gotchas:**

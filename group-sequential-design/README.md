@@ -58,7 +58,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 ## Requirements
 
 ### R (>= 4.1)
-- [`gsDesign`](https://cran.r-project.org/package=gsDesign) — group sequential boundaries and sample size
+- [`gsDesign`](https://cran.r-project.org/package=gsDesign) **>= 4.0** — group sequential boundaries and sample size (3.x cannot reproduce the run-stage procedures in `analysis_time.md`)
 - [`gsDesign2`](https://cran.r-project.org/package=gsDesign2) — non-proportional hazards (AHR, analytical power)
 - [`lrstat`](https://cran.r-project.org/package=lrstat) — log-rank simulation for verification
 - [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) — multiplicity diagrams

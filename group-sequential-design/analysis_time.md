@@ -127,7 +127,10 @@ Gotchas (all verified against gsDesign 4.0.0):
   0.025. For the FA use `cumulative_fraction, ..., 1.0`.
 - The achieved H0 crossing probabilities are read with
   `gsProbability(k = K, theta = 0, n.I = n_obs, a = rep(-Inf, K), b = u)$upper$prob[, 1]`
-  (theta = 0 under H0; column 1 gives per-look crossing probabilities).
+  (theta = 0 under H0; column 1 gives per-look crossing probabilities). Requires
+  gsDesign >= 4.0: gsDesign 3.11.0 errors on `-Inf` bounds ("NA/NaN/Inf in foreign
+  function call"); on 3.x use `a = rep(-20, K)`, which is numerically identical on 4.0
+  (verified: both give 0.003249372 / 0.021750628).
 - Non-binding futility (`test.type = 4`) leaves efficacy boundaries identical to
   `test.type = 1` (alpha computed ignoring futility) — verified. To re-derive futility
   boundaries at the observed IF in the same call you must pass `beta` **and** the planned
@@ -153,8 +156,9 @@ redone at a renormalized IF), stop and debug.
 ### Conditional power at the interim (optional, for DSMB context)
 
 ```r
-# x_ia = the interim design from Scenario 1 (planned FA information), z_obs = interim Z
- gsCP(x = x_ia, theta = log(1/0.7)/2, i = 1, zi = z_obs)  # $upper$prob[1,1] = P(cross FA | Z_1 = zi)
+# x_ia = the interim design from Scenario 1 (planned FA information)
+z_obs <- 2.0  # placeholder: observed Z at the interim from the lock
+gsCP(x = x_ia, theta = log(1/0.7)/2, i = 1, zi = z_obs)  # $upper$prob[1,1] = P(cross FA | Z_1 = zi)
 ```
 
 Use the design drift `theta = log(1/HR)/2` (per unit information) for conditional power
@@ -203,6 +207,11 @@ A protocol/SAP using this procedure should state:
 | IA1      | 250             | 290               | 0.58 | 0.00325          | 2.721      | 0.726       |
 | FA       | 500             | 540               | 1.00 | 0.02500          | 1.981      | 0.843       |
 
-Show both planned and recalculated values side by side, state that total spend = alpha
-by construction, and convert Z boundaries to the HR scale with
-`HR_bound = exp(-Z * 2 / sqrt(events))` (superiority, 1:1).
+Show both planned and recalculated values side by side and state that total spend = alpha
+by construction. For the HR column: these recalculated objects are plain
+`gsDesign(n.I = ...)` designs, whose default `gsBoundSummary()` prints no HR rows (forcing
+`deltaname = "HR"` on such objects emits sign-inverted values > 1) — use the canonical
+1:1 superiority conversion `HR_bound = exp(-Z * 2 / sqrt(events))` (as in `examples.md` →
+"Event-Driven Design with Pre-Specified Events"; for HR0 ≠ 1: `HR0 * exp(...)`). The
+"always parse `gsBoundSummary()`" rule in `examples.md` applies to `gsSurv()` designs, where
+the HR boundary is not a fixed function of Z and events; do not mix the two regimes.
