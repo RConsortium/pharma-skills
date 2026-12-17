@@ -20,7 +20,7 @@ compatibility: >
 | `examples.md` | All R code examples organized by design pattern | When you need code for a specific pattern — read only the relevant section |
 | `post_design.md` | IA timing checks (warning messages, user options), verification procedure (pass criteria, lrsim code, log template) | After computing the design (step 6), before delivering |
 | `scripts/gsd_report_template.py` | Bundled Python report template — reads gsd_results.json, generates gsd_report.docx with zero hardcoded values | Step 9: copy to output dir and run (or extend for design-specific features) |
-| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (interim IF vs planned FA target; FA remaining-alpha recalc; SAP checklist; anchors) | When the user supplies actual event counts from a database lock — skip the design workflow |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (interim IF vs planned FA target; FA remaining-alpha recalc; SAP checklist) | When the user supplies actual event counts from a database lock — skip the design workflow |
 
 Do NOT read these files upfront. Read them only when you reach the corresponding step.
 

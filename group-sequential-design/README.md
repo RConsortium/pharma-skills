@@ -121,7 +121,7 @@ The skill will guide you through the remaining parameters interactively.
 | `reference.md` | ~1090 | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
 | `examples.md` | ~1750 | R code examples organized by design pattern |
 | `post_design.md` | ~230 | IA timing checks, verification simulation procedure, pass/fail criteria |
-| `analysis_time.md` | — | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, verified anchors |
+| `analysis_time.md` | — | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
 | `scripts/compute_event_prob.R` | — | Event probability computation helper |
 | `scripts/gsd_report_template.py` | — | Template-driven Word report generator |
 

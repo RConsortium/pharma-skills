@@ -46,7 +46,7 @@ alpha_k = alpha * ( f(t_k) - f(t_{k-1}) )  (incremental spend; t_0 = 0)
 P_H0( Z_1 < u_1, ..., Z_{k-1} < u_{k-1}, Z_k >= u_k ) = alpha_k
 ```
 
-At look 1 this is simply `u_1 = qnorm(1 - alpha * f(t_1))` (see self-check anchors below).
+At look 1 this is simply `u_1 = qnorm(1 - alpha * f(t_1))`.
 
 **Key asymmetry:** the IF uses **D_plan** in the denominator, but the MVN correlations use
 the **observed** d's. Only the final analysis renormalizes information to 1.
@@ -74,8 +74,6 @@ P_H0( Z_1 < u_1, ..., Z_{K-1} < u_{K-1}, Z_K >= u_K ) = alpha_K
   conditions away more of the Z_K distribution. The underrun rule (t := 1, spend all
   remaining alpha) is valid only when the early final analysis follows a pre-specified,
   non-informative rule (not chosen after seeing the treatment effect).
-- Total spend over all looks equals alpha, for either D. Verified ordering: with interim
-  spend fixed at d1 = 290, u2 = 1.97438 (D = 460) < 1.97797 (D = 500) < 1.98107 (D = 540).
 
 ## gsDesign (>= 4.0) implementation
 
@@ -129,8 +127,7 @@ Gotchas (all verified against gsDesign 4.0.0):
   `gsProbability(k = K, theta = 0, n.I = n_obs, a = rep(-Inf, K), b = u)$upper$prob[, 1]`
   (theta = 0 under H0; column 1 gives per-look crossing probabilities). Requires
   gsDesign >= 4.0: gsDesign 3.11.0 errors on `-Inf` bounds ("NA/NaN/Inf in foreign
-  function call"); on 3.x use `a = rep(-20, K)`, which is numerically identical on 4.0
-  (verified: both give 0.003249372 / 0.021750628).
+  function call"); on 3.x use `a = rep(-20, K)`, which is numerically identical on 4.0.
 - Non-binding futility (`test.type = 4`) leaves efficacy boundaries identical to
   `test.type = 1` (alpha computed ignoring futility) — verified. To re-derive futility
   boundaries at the observed IF in the same call you must pass `beta` **and** the planned
@@ -141,17 +138,7 @@ Gotchas (all verified against gsDesign 4.0.0):
   boundaries must enter the crossing probability.
 - `sfX$spend` is already multiplied by alpha (cumulative probability), not a fraction.
 
-### Self-check anchors (gsDesign 4.0.0, alpha = 0.025, LD-OBF, planned 250/500)
-
-| Case | Result |
-|------|--------|
-| IA observed d1 = 290 | u1 = 2.72149 = qnorm(1 - spend) |
-| FA observed D = 540 | u2 = 1.98107; achieved FA spend 0.021751 = remaining alpha; total = 0.025000 |
-| FA observed D = 460 | u2 = 1.97438; total spend = 0.025000 (u_K falls as sqrt(d1/D) correlation rises; 460 < 500 < 540 in u2) |
-| 3-look planned 250/400/500, observed 290/370/540 | sequential IA2 boundary 2.40051 equals the FA-recompute boundary (recursion consistency) |
-
-If your run deviates materially from these relations (total spend != alpha, interim spend
-redone at a renormalized IF), stop and debug.
+If total spend differs from alpha or historical boundaries change, stop and debug.
 
 ### Conditional power at the interim (optional, for DSMB context)
 

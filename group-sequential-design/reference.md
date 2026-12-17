@@ -95,7 +95,7 @@ Use the full path to `Rscript.exe` (or `Rscript` on macOS/Linux) as specified in
 
 **Dropout parameterization**: `eta` is a monthly hazard rate — see Key Formulas for the conversion formula.
 
-**Total sample size**: `x$N` does not exist on `gsSurv` objects. Always use `sum(x$gamma * x$R)`.
+**Total sample size**: `gsSurv` objects expose `x$N` on gsDesign >= 4.0 — the planned total sample size per analysis (length `k`). `sum(x$gamma * x$R)` returns the same total and is also safe on older builds.
 
 **Enrollment duration rounding**: Always use `ceiling()` (not `round()`) for the total enrollment duration. `gsSurv()` returns non-integer R values (e.g., `R = [3, 40.15]`). The correct approach is a two-step process:
 
@@ -1075,7 +1075,7 @@ This ensures the timing choice is driven by the actual goal (NPH robustness) rat
 
 ## Reference Documents
 
-Located in `references/` subfolder (bundled with this skill):
+These source documents are **not distributed in this repository** (publisher terms); keep them locally under `references/` if you need them:
 
 - `gsd-tech-manual-text.txt` — gsDesign Technical Manual (text extract).
 - `kn426-text.txt` — KEYNOTE-426 (mRCC). Co-primary PFS+OS, alpha splitting, Maurer-Bretz, HSD spending.

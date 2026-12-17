@@ -56,7 +56,7 @@ x$upper$bound            # Z-scale efficacy boundaries
 x$lower$bound            # Z-scale futility boundaries
 ```
 
-**Important**: `x$N` does not exist on `gsSurv` objects. Always use `sum(x$gamma * x$R)` for total sample size.
+**Important**: `x$N` requires gsDesign >= 4.0 (`gsSurv` returns the planned total sample size per analysis, length `k`). `sum(x$gamma * x$R)` returns the total on any version and is the portable choice.
 
 ### Boundary Summary Table
 
@@ -1508,7 +1508,7 @@ Design DFS at full alpha. Design OS at full alpha (conditional on DFS success). 
 Use `gsDesign2::gs_design_ahr()` with piecewise failure rates. See "Non-Proportional Hazards" section above.
 
 ### Pattern 5: Multi-population, multi-endpoint, multi-arm (KN048 style)
-Use `gsDesign()` with pre-specified events, `test.type = 1`, and `delta = log(HR0/HR) / 2` for power. See "Complex Graphical Multiplicity" and "Non-Inferiority Testing" sections above. Reference: `references/kn048-text.txt`.
+Use `gsDesign()` with pre-specified events, `test.type = 1`, and `delta = log(HR0/HR) / 2` for power. See "Complex Graphical Multiplicity" and "Non-Inferiority Testing" sections above. The KEYNOTE-048 reference text is not distributed in this repo (see "Reference Documents" in `reference.md`).
 
 ### Pattern 6: Co-primary PFS + OS, shared-timing with cross-endpoint triggers
 When different endpoints trigger different analyses (e.g., IA1→PFS, IA2→OS, FA→OS), use the iterative workflow: design OS first with `gsSurv()`, compute cross-endpoint events with `calc_expected_events()`, re-design OS with derived IFs, design PFS with `gsDesign()` using known events. See "Co-Primary Shared-Timing Iterative Workflow" section above.
@@ -1762,7 +1762,7 @@ When a database lock yields observed event counts that differ from plan (overrun
 recompute boundaries at observed information so total alpha is preserved exactly. Interim IF
 is anchored to the **planned** FA target; the FA spends all remaining alpha at t = 1 with
 MVN correlations `rho_jk = sqrt(min(d_j,d_k)/max(d_j,d_k))` from **observed** counts.
-Full math, SAP checklist, and self-check anchors: see `analysis_time.md`.
+Full math and SAP checklist: see `analysis_time.md`.
 
 ```r
 # Planned: IA1 at 250, FA at 500 events (LD-OBF, one-sided alpha 0.025)
@@ -1772,19 +1772,19 @@ D_plan <- 500; d1_obs <- 290; D_obs <- 540; alpha <- 0.025
 # --- Scenario 1: boundary at the interim (IF vs D_plan) ---
 x_ia <- gsDesign(k = 2, test.type = 1, alpha = alpha, sfu = sfLDOF,
                 n.I = c(d1_obs, D_plan), maxn.IPlan = D_plan)
-u1 <- x_ia$upper$bound[1]        # 2.72149 = qnorm(1 - sfLDOF(alpha, 290/500)$spend)
+u1 <- x_ia$upper$bound[1]
 
 # --- Scenario 2: boundary at the final analysis (t = 1, remaining alpha) ---
 spend_cum <- sfLDOF(alpha = alpha, t = d1_obs / D_plan)$spend   # cumulative spend probability
 fa <- gsDesign(k = 2, test.type = 1, alpha = alpha,
                sfu = sfPoints, sfupar = c(spend_cum / alpha, 1),  # CUMULATIVE fractions, last = 1
                n.I = c(d1_obs, D_obs), maxn.IPlan = D_obs)
-u2 <- fa$upper$bound[2]          # 1.98107 for D_obs = 540 (underrun D_obs = 460 -> 1.97438)
+u2 <- fa$upper$bound[2]
 
 # --- Verify H0 crossing probabilities sum to alpha exactly ---
 p_cross <- gsProbability(k = 2, theta = 0, n.I = c(d1_obs, D_obs),
                          a = rep(-Inf, 2), b = c(u1, u2))$upper$prob[, 1]
-# p_cross: look1 = 0.003249 (= spend at IF 0.58), FA = 0.021751 (remaining alpha); sum = 0.025
+stopifnot(abs(p_cross[1] - spend_cum) < 1e-6, abs(sum(p_cross) - alpha) < 1e-6)
 
 # Conditional power at the interim under the design alternative (HR = 0.7):
 z_obs <- 2.0  # placeholder: observed Z at the interim from the lock
