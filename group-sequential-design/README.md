@@ -115,15 +115,15 @@ The skill will guide you through the remaining parameters interactively.
 
 ## Skill File Reference
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `SKILL.md` | ~620 | Main entry point — Q&A workflow, 11-step design process, decision rules |
-| `reference.md` | ~1090 | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
-| `examples.md` | ~1750 | R code examples organized by design pattern |
-| `post_design.md` | ~230 | IA timing checks, verification simulation procedure, pass/fail criteria |
-| `analysis_time.md` | — | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
-| `scripts/compute_event_prob.R` | — | Event probability computation helper |
-| `scripts/gsd_report_template.py` | — | Template-driven Word report generator |
+| File | Purpose |
+|------|---------|
+| `SKILL.md` | Main entry point — Q&A workflow, 11-step design process, decision rules |
+| `reference.md` | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
+| `examples.md` | R code examples organized by design pattern |
+| `post_design.md` | IA timing checks, verification simulation procedure, pass/fail criteria |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
+| `scripts/compute_event_prob.R` | Event probability computation helper |
+| `scripts/gsd_report_template.py` | Template-driven Word report generator |
 
 Files are read lazily during execution — only loaded when the workflow reaches the corresponding step.
 

@@ -532,13 +532,13 @@ Based on the collected inputs, identify the closest design pattern from `example
 | Co-primary, alpha split, cross-endpoint triggers | Pattern 6 | "Co-Primary Shared-Timing Iterative Workflow" |
 | Co-primary, one endpoint tested at a single look only | Pattern 7 | "Co-Primary with Single-Look Endpoint" |
 
-**Single-look (k=1) endpoints**: When a co-primary endpoint has only one analysis (e.g., PFS tested only at the IA), `gsDesign(k=1)` and `gsSurv(k=1)` will fail. Use `compute_single_look_boundary()` from `examples.md` and `nSurv()` for the baseline. See `reference.md` → "gsDesign(k=1) failure" for details.
+**Single-look (k=1) endpoints**: `gsDesign(k=1)` fails timing validation. Use `gsSurv(k=1)` or `nSurv()` for a fixed-sample baseline. For a known event count (e.g., PFS tested only at the IA), use `compute_single_look_boundary()` from `examples.md`. See `reference.md` → "gsDesign(k=1) failure" for details.
 
 **Multi-population designs**: Use Pattern 5 for any design with 2+ populations. Boundaries are computed via `compute_gsd_boundaries()` per hypothesis, and multiplicity is controlled via Maurer-Bretz graphical method. See `reference.md` → "Multi-Population Design" for the alpha recycling priority rules and step-down vs alpha-split strategies.
 
    **Why Schoenfeld (not gsSurv/nSurv) for subgroup events:** `gsSurv()` and `nSurv()` treat the subgroup as an independent trial — they size enrollment as if the subgroup were the entire study. But in a multi-population design, the subgroup is a *fraction* of the total enrollment. Using `gsSurv()` for a 70%-prevalence subgroup effectively sizes the trial as if 100% of patients are in the subgroup, inflating the total N by up to 1/prevalence (e.g., ~43% for 70% prevalence). Instead, derive events analytically:
    1. Compute required events per hypothesis: `events = 4 × (z_α + z_β)² / log(HR)²` (Schoenfeld)
-   2. For multi-look hypotheses, apply the GSD inflation factor: `events_FA = events_schoenfeld × gsDesign(k, alpha, beta, sfu)$n.I[k] / gsDesign(k=1, alpha, beta)$n.I[1]`
+   2. For multi-look hypotheses, fit a sizing design `d` with the planned alpha, beta, timing, spending functions and test type. Apply `events_FA = ceiling(events_schoenfeld * d$n.I[k] / d$n.fix)` using that same design for both quantities.
    3. Compute per-patient event probability using `compute_event_prob()` (see `examples.md`), which integrates over the enrollment distribution
    4. Derive N from the bottleneck hypothesis: `N_sub = events_FA / event_prob`, then `N_total = N_sub / prevalence`
    5. Take the max N across all hypotheses
@@ -636,4 +636,4 @@ Quick pass criteria:
 - Events: within ±5% of calculated
 - Timing: within ±1 month of calculated
 
-**Non-binding futility**: use `futilityBounds = rep(-6, k-1)` in BOTH H0 and H1 `lrsim()` calls. See `examples.md` → "Verification with lrsim()" for the code.
+**Non-binding futility**: For nominal H0 alpha, disable futility with `futilityBounds = rep(-6, k-1)`. For H1 design power, simulate the actual interim lower bounds unless explicitly evaluating no-futility power against a matching analytical target. See `examples.md` → "Verification with lrsim()" for the code.

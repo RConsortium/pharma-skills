@@ -113,7 +113,7 @@ Use `R_ceiled` for ALL downstream calculations — `total_N`, `calc_expected_eve
 
 **eventPred time unit**: Uses **days**. Convert: `daily_rate = monthly_rate / 30.4375`. `predictEvent()` does NOT accept `ngroups` or `alloc` — those belong only to `predictEnrollment()`.
 
-**`nSurv()` for fixed-sample (k=1) baselines**: When you need a single-look design (no interim analyses), use `nSurv()` instead of `gsSurv(k=1)`. `gsSurv(k=1)` and `gsDesign(k=1)` both crash. `nSurv()` computes the required events, enrollment schedule, and timeline for a fixed-sample design without the k>=2 restriction.
+**Fixed-sample (k=1) baselines**: Use `nSurv()` or `gsSurv(k=1)` for the required events, enrollment schedule, and timeline. Only `gsDesign()` requires at least two looks.
 
 **`nSurv()` vs `gsSurv()` field names**: These functions return different field names for the same quantities. Do NOT assume they are interchangeable.
 
@@ -131,12 +131,12 @@ Use `R_ceiled` for ALL downstream calculations — `total_N`, `calc_expected_eve
 
 **`lrsim()` output structure**: Returns a list with `$overview` (aggregated summary) and `$sumdata` (per-iteration data frame), NOT a flat data frame. Access rejection rate via `sim$overview$overallReject`, events via `sim$overview$numberOfEvents`, timing via `sim$overview$analysisTime`.
 
-**`lrsim()` requires `accrualDuration`**: Always pass `accrualDuration = <total enrollment months>`. Omitting it causes an error.
+**`lrsim()` enrollment**: The examples use `n` (total enrollment) with lrstat 0.3.4. For versions requiring `accrualDuration` instead, supply the total enrollment duration in months.
 
-**Non-binding futility and `lrsim()`**: With `test.type=4` (non-binding futility), `gsDesign`/`gsSurv` compute BOTH alpha AND power as if futility bounds don't exist. All `lrsim()` calls must match:
-- **H0 simulation**: omit futility bounds (`futilityBounds = rep(-6, k-1)`) to correctly verify type I error.
-- **H1 simulation**: also omit futility bounds (`futilityBounds = rep(-6, k-1)`) to correctly verify statistical power. Including futility bounds gives "operational power" (lower), which does NOT match the analytical power from `gsDesign`/`gsSurv`/`expected_time()`.
-- **Rule**: for non-binding futility, NEVER pass the actual futility bounds to `lrsim()`. Always use `rep(-6, k-1)` for both H0 and H1.
+**Non-binding futility and `lrsim()`**: Match the simulation to the quantity being verified for `test.type=4`:
+- **Nominal H0 alpha**: effectively disable futility with `futilityBounds = rep(-6, k-1)`.
+- **H1 design power**: pass the actual interim lower bounds, `futilityBounds = x$lower$bound[seq_len(k-1)]`. The design assumes stopping at those bounds under H1.
+- **No-futility power**: only disable futility under H1 if explicitly estimating this alternative and comparing against analytical power computed without futility.
 
 ### NPH-Specific Gotchas
 
@@ -678,7 +678,7 @@ This is counterintuitive because one might expect more patients to generate prop
 For multi-population designs (Pattern 5, 5+7), do NOT use `nSurv()` or `gsSurv()` to derive subgroup events or N — they treat the subgroup as an independent trial and can oversize the design. Instead:
 
 1. Compute required events per hypothesis via Schoenfeld: `events_h = 4 × (z_α + z_β)² / log(HR)²`
-2. For multi-look hypotheses, inflate by GSD spending factor: `events_FA = events_h × gsDesign(k, alpha, beta, sfu)$n.I[k] / gsDesign(k=1, alpha, beta)$n.I[1]`
+2. For multi-look hypotheses, use `events_FA = ceiling(events_h * d$n.I[k] / d$n.fix)` from a sizing design `d` with the same alpha, beta, timing, spending family and futility settings as the planned design. For `gsDesign(k=2, alpha=0.025, beta=0.1, sfu=sfLDOF, test.type=4)` at the default 50% interim, `d$n.I[2] / d$n.fix` is **1.03771**. With `test.type=1` instead, the two-look efficacy-only ratio is **1.00342**. A single look needs no inflation.
 3. Compute per-patient event probability using `compute_event_prob()` (see `examples.md`), which integrates over the enrollment distribution properly (not a crude median-followup approximation)
 4. Derive N: `N_sub = events_FA / event_prob`, then `N_total = N_sub / prevalence`
 5. Take max across hypotheses to find the bottleneck
@@ -745,28 +745,28 @@ The inflation depends on beta spending aggressiveness:
 - `sflpar=-4`: ~3% more events
 - `sflpar=-2`: ~5% more events
 
-**Implication for verification:** `lrsim()` must use `futilityBounds = rep(-6, k-1)` to disable futility in both H0 and H1 simulations. This matches the non-binding alpha assumption. The simulated power will match the analytical power from `gsDesign`, which already accounts for the beta-spending inflation internally. Including actual futility bounds in `lrsim()` would double-count the penalty and produce lower "operational power" that doesn't match the analytical value.
+**Implication for verification:** Disable futility for nominal H0 alpha, but use the actual interim lower bounds for H1 design power. For the two-look `test.type=4` example above (alpha 0.025, beta 0.1, `sfLDOF`), power is **0.9000** with futility stopping. At the same information and efficacy boundaries, the distinct no-futility power is **0.9093**. Only compare an H1 simulation without futility to that explicitly named no-futility target.
 
 **Implication for reporting:** When presenting the design, explain that the non-binding futility boundary does not inflate the type I error but does modestly inflate the required events (to maintain power if futility stopping occurs). The actual type I error is slightly below nominal alpha — this is conservative and acceptable to regulators.
 
 ### nSurv() dimension error at arbitrary calendar times
 `nSurv()` crashes with `"attempt to set 'rownames' on an object with no dimensions"` when called with `T < sum(R)` (calendar time during enrollment). It requires `T = sum(R) + minfup` exactly. **Fix**: Use the `calc_expected_events()` analytical helper (see `examples.md`) which works at any calendar time.
 
-### lrsim() "accrualDuration must be provided" error
-`lrsim()` requires `accrualDuration` as an explicit parameter. Unlike `gsSurv()`, it does not infer enrollment duration from `accrualTime` and `accrualIntensity`. Always pass `accrualDuration = <total enrollment months>`.
+### lrsim() enrollment arguments
+Check `formals(lrstat::lrsim)`. Pass `n = sum(gamma * R)` for fixed enrollment in lrstat 0.3.4, or `accrualDuration = sum(R)` for versions that require duration instead.
 
 ### lrsim() output is not a data frame
 `lrsim()` returns an S3 object of class `"lrsim"` with two components: `$overview` (list of aggregated metrics) and `$sumdata` (data frame with per-iteration results). Do NOT index it like a data frame. Use `sim$overview$overallReject` for rejection rate, `sim$overview$numberOfEvents` for mean events per analysis, `sim$overview$analysisTime` for mean timing.
 
-### gsDesign(k=1) and gsSurv(k=1) failure
-`gsDesign(k=1)` throws `"input timing must be increasing strictly between 0 and 1"` because the timing parameter validation requires at least two values forming an increasing sequence ending at 1. `gsBoundSummary()` also requires k>=2. **This affects any single-look endpoint** — e.g., PFS tested only at the IA in a co-primary design.
+### gsDesign(k=1) failure
+`gsDesign(k=1)` fails interim timing validation (k must be at least 2). `gsSurv(k=1)` works, and `gsBoundSummary()` can summarize that single-look design.
 
-**Fix**: Use `compute_single_look_boundary()` from `examples.md` → "Single-Look (k=1) Boundary Computation":
+**For a known event count** (e.g., PFS tested only at the IA), use `compute_single_look_boundary()` from `examples.md` → "Single-Look (k=1) Boundary Computation":
 - Z boundary: `qnorm(1 - alpha)`
 - HR at boundary: `exp(-Z * 2 / sqrt(events))`
 - Power: `pnorm(delta * sqrt(events) - Z)` where `delta = log(1/hr) / 2`
 
-Use `nSurv()` (not `gsSurv()`) to get the fixed-sample event count and enrollment schedule when k=1 is needed as a baseline.
+Use `nSurv()` or `gsSurv(k=1)` for the fixed-sample event count and enrollment schedule.
 
 ---
 
@@ -818,7 +818,7 @@ When one endpoint (e.g., PFS) is tested at only one analysis (the IA), the workf
 - Step 6: Recompute PFS events at IA from the final OS timeline
 - Step 7: Instead of `gsDesign(k=2)`, use `compute_single_look_boundary()` for PFS — no spending function needed for a single look
 
-Use `nSurv()` (not `gsSurv(k=1)`) if you need a k=1 baseline for the OS event count. See `examples.md` → "Co-Primary with Single-Look Endpoint" for the complete code.
+Use `nSurv()` or `gsSurv(k=1)` if you need a fixed-sample baseline for the OS event count. See `examples.md` → "Co-Primary with Single-Look Endpoint" for the complete code.
 
 ---
 
@@ -946,6 +946,7 @@ Example: λ = 0.05 for [0,12), 0.03 for [12,+)
 ```r
 library(gsDesign2)
 
+eta_os <- -log(1 - 0.02) / 12
 enroll_rate <- define_enroll_rate(duration = c(3, 41), rate = c(5, 20))
 fail_rate <- define_fail_rate(
   duration = c(3, Inf),
@@ -963,26 +964,24 @@ nph_fa <- expected_time(enroll_rate = enroll_rate, fail_rate = fail_rate,
 # nph_ia$ahr   — average HR at 395 events under NPH
 # nph_fa$time  — calendar time to reach 478 events under NPH
 # nph_fa$ahr   — average HR at 478 events under NPH
-```
 
-**Do NOT use `lrsamplesize()` for AHR** — it computes its own event counts (not the PH targets), so the AHR is evaluated at the wrong events. `expected_time()` targets exact event counts.
-
-**Note on `define_fail_rate()` breakpoints**: The `duration` parameter specifies the *length* of each interval, not the breakpoints. For control hazard 0.05 (0–3 mo), 0.03 (3+ mo) with HR 1.0 (0–3 mo), 0.7 (3+ mo), use `duration = c(3, Inf)`. If the control and HR breakpoints differ (e.g., control changes at 12 mo, HR changes at 3 mo), combine into unified intervals: `duration = c(3, 9, Inf)` with separate rates per interval.
-
-**Step B: Analytical power via `gs_power_npe()`** — Use the AHR, info, and info0 from `expected_time()` with the PH efficacy boundaries to compute exact analytical power under NPH. No simulation needed for the primary result.
-
-```r
-library(gsDesign2)
+# Step B: explicitly evaluate no-futility power for this sensitivity analysis.
 
 nph_power <- gs_power_npe(
   theta = -log(c(nph_ia$ahr, nph_fa$ahr)),
   info = c(nph_ia$info, nph_fa$info),
   info0 = c(nph_ia$info0, nph_fa$info0),
   upper = gs_b, upar = c(2.23, 2.05),      # PH efficacy boundaries
-  lower = gs_b, lpar = c(-Inf, -Inf)        # no futility (non-binding)
+  lower = gs_b, lpar = c(-Inf, -Inf)
 )
 # nph_power$probability contains rejection prob at each analysis
 ```
+
+**Do NOT use `lrsamplesize()` for AHR** — it computes its own event counts (not the PH targets), so the AHR is evaluated at the wrong events. `expected_time()` targets exact event counts.
+
+**Note on `define_fail_rate()` breakpoints**: The `duration` parameter specifies the *length* of each interval, not the breakpoints. For control hazard 0.05 (0–3 mo), 0.03 (3+ mo) with HR 1.0 (0–3 mo), 0.7 (3+ mo), use `duration = c(3, Inf)`. If the control and HR breakpoints differ (e.g., control changes at 12 mo, HR changes at 3 mo), combine into unified intervals: `duration = c(3, 9, Inf)` with separate rates per interval.
+
+**Step B: Analytical power via `gs_power_npe()`** — The example above evaluates no-futility power using the AHR, info, and info0 from `expected_time()`. For design power with futility, replace the interim `-Inf` in `lpar` with the planned lower bound and use that same bound in the H1 simulation.
 
 ### Power assessment rules
 
@@ -992,19 +991,20 @@ nph_power <- gs_power_npe(
 
 ### NPH verification via `lrsim()`
 
-After computing analytical timing (from `expected_time()`) and power (from `gs_power_npe()`), verify BOTH with `lrsim()`. Run H1 and H0 simulations (no futility bounds for non-binding designs):
+Verify analytical timing and power with `lrsim()`. This H1 simulation matches the explicit no-futility sensitivity analysis above; H0 checks nominal alpha.
 
 ```r
 library(lrstat)
 
-# H1: NPH hazards, no futility (non-binding)
+eta_os <- -log(1 - 0.02) / 12
+# H1: NPH hazards, no-futility power
 sim_nph_h1 <- lrsim(
   kMax = 2,
   criticalValues = c(2.23, 2.05),
-  futilityBounds = rep(-6, 1),          # non-binding: always disable
+  futilityBounds = rep(-6, 1),
   allocation1 = 1, allocation2 = 1,
   accrualTime = c(0, 3), accrualIntensity = c(5, 20),
-  accrualDuration = 44,
+  n = 835,                             # 5*3 + 20*41
   piecewiseSurvivalTime = c(0, 3),
   lambda1 = c(0.05, 0.021),            # experimental hazards
   lambda2 = c(0.05, 0.03),             # control hazards
@@ -1020,7 +1020,7 @@ sim_nph_h0 <- lrsim(
   futilityBounds = rep(-6, 1),
   allocation1 = 1, allocation2 = 1,
   accrualTime = c(0, 3), accrualIntensity = c(5, 20),
-  accrualDuration = 44,
+  n = 835,
   piecewiseSurvivalTime = c(0, 3),
   lambda1 = c(0.05, 0.03),             # both arms = control (HR=1)
   lambda2 = c(0.05, 0.03),

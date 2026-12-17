@@ -329,7 +329,7 @@ Then compute boundaries for each hypothesis using `gsDesign()` with the appropri
 
 ## NPH Evaluation with `lrstat`
 
-When the user specifies non-proportional hazards, **do not design directly under NPH**. Instead, design under PH first (using constant hazards from Q6/Q7), then evaluate the PH design under NPH assumptions using `lrstat::lrpower()`.
+When the user specifies non-proportional hazards, **do not design directly under NPH**. Design under PH first, then evaluate that design with `gsDesign2` and verify it with `lrstat::lrsim()`. This sensitivity analysis explicitly estimates **no-futility power**. To verify design power instead, use `c(ph_z_lower, -Inf)` in the analytical `lpar` and `ph_z_lower` in the H1 simulation.
 
 ### Step 1: Complete the PH design
 
@@ -347,6 +347,9 @@ Design using `gsSurv()` as usual with constant hazards. This gives events at eac
 The control hazard and HR may have different breakpoints. Combine them into a unified set of intervals where both are constant:
 
 ```r
+library(gsDesign2)
+library(lrstat)
+
 # User input:
 #   Control hazard: 0.05 (0-12 mo), 0.03 (12+ mo)
 #   HR: 0.8 (0-3 mo), 0.7 (3+ mo)
@@ -355,16 +358,10 @@ pw_breaks  <- c(0, 3, 12)     # breakpoints
 ctrl_haz   <- c(0.05, 0.05, 0.03)  # control hazard in each interval
 hr_pw      <- c(0.80, 0.70, 0.70)  # HR in each interval
 exp_haz    <- ctrl_haz * hr_pw      # experimental hazard: c(0.040, 0.035, 0.021)
-```
 
-### Step 3: Compute AHR and timing via `gsDesign2::expected_time()`
-
-Use `expected_time()` to find the calendar time and average HR (AHR) at each PH event target under NPH. This targets the exact event count — do NOT use `lrsamplesize()` which computes its own events.
-
-```r
-library(gsDesign2)
-
+# Step 3: Compute AHR and timing at the exact PH event targets.
 # PH design outputs (fixed)
+alpha_os    <- 0.025  # nominal one-sided target for the H0 check
 ph_events   <- c(395, 478)
 ph_z_upper  <- c(2.2271, 2.0485)
 ph_z_lower  <- c(0.2470)
@@ -373,12 +370,14 @@ gamma       <- c(5, 20)
 eta_os      <- -log(1 - 0.02) / 12
 
 # NPH enrollment and failure rates
-enroll_rate <- define_enroll_rate(duration = c(3, accrual_dur - 3), rate = gamma)
+enroll_dur <- c(3, accrual_dur - 3)
+total_N <- sum(gamma * enroll_dur)  # lrstat 0.3.4 takes n, not accrualDuration
+enroll_rate <- define_enroll_rate(duration = enroll_dur, rate = gamma)
 fail_rate   <- define_fail_rate(
-  duration = c(3, Inf),
-  fail_rate = ctrl_haz,        # e.g., c(0.05, 0.03)
-  hr = hr_pw,                  # e.g., c(1.0, 0.7)
-  dropout_rate = rep(eta_os, 2)
+  duration = c(diff(pw_breaks), Inf),  # interval lengths, not start times
+  fail_rate = ctrl_haz,
+  hr = hr_pw,
+  dropout_rate = rep(eta_os, length(hr_pw))
 )
 
 # AHR at each PH event target
@@ -391,19 +390,14 @@ cat(sprintf("At %d events (IA): time=%.1f mo, AHR=%.4f\n",
     ph_events[1], nph_ia$time, nph_ia$ahr))
 cat(sprintf("At %d events (FA): time=%.1f mo, AHR=%.4f\n",
     ph_events[2], nph_fa$time, nph_fa$ahr))
-```
 
-### Step 4: Analytical power via `gs_power_npe()`
-
-Use the AHR, info, and info0 from `expected_time()` with the PH boundaries. This is the primary power result.
-
-```r
+# Step 4: Analytical no-futility power at the PH efficacy boundaries.
 nph_power <- gs_power_npe(
   theta = -log(c(nph_ia$ahr, nph_fa$ahr)),
   info = c(nph_ia$info, nph_fa$info),
   info0 = c(nph_ia$info0, nph_fa$info0),
   upper = gs_b, upar = ph_z_upper,
-  lower = gs_b, lpar = c(-Inf, -Inf)       # non-binding: no futility
+  lower = gs_b, lpar = c(-Inf, -Inf)       # no-futility sensitivity analysis
 )
 
 # IMPORTANT: probability is CUMULATIVE per row — total power is the LAST upper row,
@@ -414,51 +408,18 @@ ana_power_fa <- upper_probs[length(upper_probs)] # cumulative at FA = total powe
 
 cat(sprintf("NPH analytical power: IA=%.1f%%, Total=%.1f%%\n",
     ana_power_ia * 100, ana_power_fa * 100))
-```
 
-### Step 5: Verify analyticals via `lrsim()`
-
-Simulation confirms the analytical timing AND power. Note: `lrsim` uses `piecewiseSurvivalTime` as breakpoints and separate `lambda1`/`lambda2` vectors (not `define_fail_rate()`).
-
-```r
-library(lrstat)
-
-sim_nph_h1 <- lrsim(
-  kMax = 2,
-  criticalValues = ph_z_upper,
-  futilityBounds = rep(-6, 1),           # non-binding: always disable
-  allocation1 = 1, allocation2 = 1,
-  accrualTime = c(0, 3),
-  accrualIntensity = gamma,
-  accrualDuration = accrual_dur,
-  piecewiseSurvivalTime = c(0, 3),         # breakpoints
-  lambda1 = ctrl_haz * hr_pw,              # experimental hazards per interval
-  lambda2 = ctrl_haz,                      # control hazards per interval
-  gamma1 = eta_os, gamma2 = eta_os,
-  plannedEvents = ph_events,
-  maxNumberOfIterations = 10000, seed = 12345
-)
-
-cat(sprintf("NPH power: %.1f%%\n", sim_nph_h1$overview$overallReject * 100))
-cat(sprintf("NPH timing: IA=%.1f mo, FA=%.1f mo\n",
-    sim_nph_h1$overview$analysisTime[1], sim_nph_h1$overview$analysisTime[2]))
-```
-
-### Step 5: Verify NPH analyticals via `lrsim()`
-
-The NPH evaluation is not complete until simulation confirms the analytical results. Run H1 and H0 simulations, then check against `expected_time()` outputs.
-
-```r
+# Step 5: Verify timing, power and nominal alpha with lrsim().
 # H1 simulation
 sim_nph_h1 <- lrsim(
   kMax = 2,
   criticalValues = ph_z_upper,
-  futilityBounds = rep(-6, 1),           # non-binding: omit futility for statistical power
+  futilityBounds = rep(-6, 1),           # match no-futility power in Step 4
   allocation1 = 1, allocation2 = 1,
   accrualTime = c(0, 3), accrualIntensity = gamma,
-  accrualDuration = accrual_dur,
-  piecewiseSurvivalTime = c(0, 3),
-  lambda1 = ctrl_haz * hr_pw,
+  n = total_N,
+  piecewiseSurvivalTime = pw_breaks,
+  lambda1 = exp_haz,
   lambda2 = ctrl_haz,
   gamma1 = eta_os, gamma2 = eta_os,
   plannedEvents = ph_events,
@@ -472,8 +433,8 @@ sim_nph_h0 <- lrsim(
   futilityBounds = rep(-6, 1),
   allocation1 = 1, allocation2 = 1,
   accrualTime = c(0, 3), accrualIntensity = gamma,
-  accrualDuration = accrual_dur,
-  piecewiseSurvivalTime = c(0, 3),
+  n = total_N,
+  piecewiseSurvivalTime = pw_breaks,
   lambda1 = ctrl_haz,
   lambda2 = ctrl_haz,
   gamma1 = eta_os, gamma2 = eta_os,
@@ -485,7 +446,6 @@ sim_nph_h0 <- lrsim(
 # Analytical values from expected_time() (Step 3)
 ana_ia_time <- nph_ia$time
 ana_fa_time <- nph_fa$time
-# Analytical power from gs_power_ahr() or computed from AHR (Step 3)
 
 sim_ia_time <- sim_nph_h1$overview$analysisTime[1]
 sim_fa_time <- sim_nph_h1$overview$analysisTime[2]
@@ -494,7 +454,7 @@ sim_alpha   <- sim_nph_h0$overview$overallReject
 
 check <- function(name, analytical, simulated, tol) {
   pass <- abs(simulated - analytical) <= tol
-  cat(sprintf("  %-15s analytical=%-8.2f simulated=%-8.2f diff=%-6.2f %s\n",
+  cat(sprintf("  %-15s analytical=%-8.4f simulated=%-8.4f diff=%-8.4f %s\n",
       name, analytical, simulated, simulated - analytical,
       ifelse(pass, "PASS", "FAIL")))
   pass
@@ -504,14 +464,10 @@ cat("NPH Verification:\n")
 all_pass <- c(
   check("IA time (mo)", ana_ia_time, sim_ia_time, 1.0),
   check("FA time (mo)", ana_fa_time, sim_fa_time, 1.0),
-  # For power, compare sim vs analytical power (replace ana_power with your value)
-  # check("Power (%)", ana_power * 100, sim_power * 100, 2.0),
-  TRUE  # placeholder
+  check("Type I error", alpha_os, sim_alpha, 0.005),
+  check("Power", ana_power_fa, sim_power, 0.02)
 )
-cat(sprintf("  Type I error: %.4f (target: %.3f) %s\n",
-    sim_alpha, alpha_os,
-    ifelse(abs(sim_alpha - alpha_os) <= 0.005, "PASS", "FAIL")))
-cat(sprintf("  Overall: %s\n", ifelse(all(all_pass), "PASS", "FAIL")))
+cat(sprintf("  Overall: %s\n", if (isTRUE(all(all_pass))) "PASS" else "FAIL"))
 ```
 
 ### Note on `gsDesign2::gs_design_ahr()`
@@ -1183,8 +1139,9 @@ Estimates the minimum total sample size needed to achieve the required events fo
 #   median_followup - rough estimate of median follow-up (months), e.g., study_duration/2
 #
 # The event probability per patient uses the average of control and experimental hazards,
-# adjusted for competing risk (dropout). This is a rough estimate — the actual N may
-# differ because event accrual depends on the enrollment schedule and analysis timing.
+# adjusted for competing risk (dropout). N_min is a heuristic for the assumed
+# follow-up horizon, not a hard minimum. Longer follow-up may allow smaller N;
+# check actual event accrual under the enrollment schedule in Phase B.
 
 estimate_min_N <- function(hypotheses, ratio, median_followup) {
   results <- data.frame(name = character(), events = numeric(),
@@ -1260,12 +1217,14 @@ Also provides `compute_N_from_events(events_FA, analysis_time, lambdaC, hr, eta,
 
 **Usage — deriving N_total for a subpopulation hypothesis:**
 ```r
-# Eval-3 example: H3 = OS in PD-L1>=50% subgroup (prevalence 70%)
-# Step 1: Schoenfeld events (for the subgroup)
-events_os_sub <- schoenfeld_events(alpha = 0.020, power = 0.90, hr = 0.69)
-# Inflate for 2-look GSD spending
-gsd_inflation <- gsDesign(k=2, alpha=0.020, beta=0.10, sfu=sfLDOF)$n.I[2] /
-                 gsDesign(k=1, alpha=0.020, beta=0.10)$n.I[1]
+# Run from the repository root. OS subgroup (prevalence 70%), full alpha.
+library(gsDesign)
+source("group-sequential-design/scripts/compute_event_prob.R")
+
+# Step 1: Schoenfeld events for the subgroup, then two-look inflation.
+d <- gsDesign(k = 2, alpha = 0.025, beta = 0.1, sfu = sfLDOF, test.type = 4)
+events_os_sub <- ceiling(4 * (qnorm(1 - d$alpha) + qnorm(1 - d$beta))^2 / log(0.69)^2)
+gsd_inflation <- d$n.I[2] / d$n.fix  # 1.03771; use the planned spending and timing
 events_os_sub_FA <- ceiling(events_os_sub * gsd_inflation)
 
 # Step 2: Event probability at estimated FA time
@@ -1309,12 +1268,10 @@ p_event_pw <- compute_event_prob(
 
 ## Single-Look (k=1) Boundary Computation
 
-`gsDesign(k=1)` and `gsSurv(k=1)` both fail — use this helper for any endpoint with a single analysis.
+`gsDesign(k=1)` fails interim timing validation. For a survival baseline, use `gsSurv(k=1)` with `gsBoundSummary()` or use `nSurv()`. For a known event count, use this helper:
 
 ```r
 # Boundary computation for a single-look (k=1) endpoint
-# gsDesign(k=1) FAILS with "input timing must be increasing strictly between 0 and 1"
-# Use this function instead.
 compute_single_look_boundary <- function(events, alpha, hr, hr0 = 1.0) {
   z <- qnorm(1 - alpha)
   hr_bound <- hr0 * exp(-z * 2 / sqrt(events))
@@ -1514,13 +1471,13 @@ Use `gsDesign()` with pre-specified events, `test.type = 1`, and `delta = log(HR
 When different endpoints trigger different analyses (e.g., IA1→PFS, IA2→OS, FA→OS), use the iterative workflow: design OS first with `gsSurv()`, compute cross-endpoint events with `calc_expected_events()`, re-design OS with derived IFs, design PFS with `gsDesign()` using known events. See "Co-Primary Shared-Timing Iterative Workflow" section above.
 
 ### Pattern 7: Co-primary with single-look endpoint (e.g., PFS at IA only, OS at IA+FA)
-When one endpoint is tested at only one analysis (k=1). `gsDesign(k=1)` fails — compute boundaries manually via `compute_single_look_boundary()`. Design the multi-look endpoint (OS) with `gsSurv(k=2)`, use `nSurv()` for the k=1 baseline if needed, derive the single-look endpoint's events from the shared timeline via `calc_expected_events()`. See "Co-Primary with Single-Look Endpoint" section below.
+When one endpoint is tested at only one analysis (k=1). `gsDesign(k=1)` fails — compute boundaries manually via `compute_single_look_boundary()`. Design the multi-look endpoint (OS) with `gsSurv(k=2)`, use `nSurv()` or `gsSurv(k=1)` for the fixed-sample baseline if needed, derive the single-look endpoint's events from the shared timeline via `calc_expected_events()`. See "Co-Primary with Single-Look Endpoint" section below.
 
 ---
 
 ## Co-Primary with Single-Look Endpoint (Pattern 7)
 
-When one endpoint is tested at only one analysis (e.g., PFS at IA only) and the other has a standard GSD (e.g., OS at IA + FA). The single-look endpoint is a fixed-sample design — `gsDesign(k=1)` will fail, so boundaries must be computed manually.
+When one endpoint is tested at only one analysis (e.g., PFS at IA only) and the other has a standard GSD (e.g., OS at IA + FA). Both endpoints use the same population (prevalence 1). PFS has a fixed-sample boundary, calculated here from the event count at the shared IA.
 
 Uses the **N-first algorithm** — N is determined first, then all design calculations use the fixed enrollment.
 
@@ -1536,8 +1493,8 @@ alpha_pfs <- 0.002; alpha_os <- 0.023
 gamma <- c(5, 20); ratio <- 1
 min_followup <- 3
 
-# Define calc_expected_events(), find_event_time(), compute_single_look_boundary(),
-# estimate_min_N() here
+# Use the helper definitions above: calc_expected_events(), find_event_time(),
+# compute_single_look_boundary() and estimate_min_N().
 
 # --- Phase A: Determine starting N ---
 # Step A1: Required events via Schoenfeld
@@ -1558,9 +1515,12 @@ est <- estimate_min_N(
 )
 cat(sprintf("N_min = %d (bottleneck: %s)\n", est$N_min, est$bottleneck))
 
-# Step A3: Pick starting N from feasibility range, derive R
-# User said feasibility: 600-800. N_min ≈ 650. Start with N close to N_min.
-target_N <- 660  # close to N_min, within range
+print(est$details)
+
+# Step A3: At 15 months the heuristic gives 1,319 (OS bottleneck) vs 775 (PFS).
+# This exceeds the feasible 600-800 but is not a hard minimum. Explore ~650
+# only with longer follow-up, then check the resulting IA and FA times below.
+target_N <- 660  # exploratory; rounding up to whole ramp months gives N = 675
 K <- ceiling((target_N - gamma[1]*3) / gamma[2])  # last period duration
 R_fixed <- c(3, K)
 total_N <- sum(gamma * R_fixed)
@@ -1617,7 +1577,7 @@ cat(sprintf("PFS: %d events, Z=%.3f, HR boundary=%.3f, power=%.1f%%\n",
 **Key differences from Pattern 6:**
 - PFS has k=1 (single look) — no `gsDesign()` or `gsSurv()` call for PFS boundaries
 - Use `compute_single_look_boundary()` instead of `gsDesign()`
-- **N-first**: N is determined in Phase A via `estimate_min_N()` — no arbitrary `minfup` in `gsSurv()`
+- **N-first**: Phase A uses `estimate_min_N()` as a guide, then chooses a feasible enrollment to evaluate with the actual ramp.
 - `gsSurv()` uses fixed R with `minfup=NULL, T=NULL` — only for boundaries, not enrollment sizing
 - No `gsBoundSummary()` call for PFS — format the single-row boundary table manually
 - PFS power is derived from the fixed-N timeline
@@ -1628,21 +1588,37 @@ cat(sprintf("PFS: %d events, Z=%.3f, HR boundary=%.3f, power=%.1f%%\n",
 
 Use `lrstat::lrsim()` to simulate the trial and verify the calculated design. Run two simulations: one under H1 (alternative) and one under H0 (null).
 
-### Simulation under H1 (verify power, events, timing)
+**Non-binding futility (test.type=4) verification rule**: Disable futility for nominal H0 alpha. To verify H1 design power, simulate the actual interim lower bounds. Disable futility under H1 only for an explicitly stated no-futility power comparison with a matching analytical target.
+
+### Simulations under H1 (power, events, timing) and H0 (nominal alpha)
 
 ```r
+library(gsDesign)
 library(lrstat)
 
-# Use design parameters and calculated boundaries
-# IMPORTANT: accrualDuration is REQUIRED — lrsim will error without it
+# Example: two looks, non-binding futility, fixed enrollment (lrstat 0.3.4).
+k <- 2
+alpha <- 0.025
+median_ctrl <- 12
+median_exp <- median_ctrl / 0.75
+eta <- 0.001
+gamma <- c(15, 30, 30)
+R <- c(3, 3, 18)
+x <- gsSurv(k = k, test.type = 4, alpha = alpha, beta = 0.1, sfu = sfLDOF,
+            lambdaC = log(2) / median_ctrl, hr = median_ctrl / median_exp,
+            eta = eta, gamma = gamma, R = R, T = NULL, minfup = NULL)
+z_upper <- x$upper$bound
+n.I <- x$n.I
+
+# H1: design power assumes stopping at the interim lower bounds.
 sim_h1 <- lrsim(
   kMax = k,                              # Number of analyses
   criticalValues = z_upper,              # Efficacy Z-boundaries from gsSurv
-  futilityBounds = rep(-6, k - 1),      # Non-binding: disable futility for statistical power
+  futilityBounds = x$lower$bound[seq_len(k - 1)],
   allocation1 = 1, allocation2 = 1,     # Randomization ratio
   accrualTime = c(0, cumsum(R[-length(R)])),  # Enrollment period start times
   accrualIntensity = gamma,             # Enrollment rates per period
-  accrualDuration = sum(R),             # REQUIRED: total enrollment duration
+  n = sum(gamma * R),                   # Total enrollment
   piecewiseSurvivalTime = 0,
   lambda1 = log(2) / median_exp,        # Experimental hazard
   lambda2 = log(2) / median_ctrl,       # Control hazard
@@ -1651,12 +1627,8 @@ sim_h1 <- lrsim(
   maxNumberOfIterations = 10000,
   seed = 12345
 )
-```
 
-### Simulation under H0 (verify type I error)
-
-```r
-# Same setup but both arms have control hazard (HR = 1)
+# H0: same setup but both arms have control hazard (HR = 1)
 # IMPORTANT: For non-binding futility (test.type=4), REMOVE futility bounds
 # in the H0 simulation. gsDesign computes alpha as if futility doesn't exist,
 # so the simulation must match. Use rep(-6, k-1) to effectively disable futility.
@@ -1667,7 +1639,7 @@ sim_h0 <- lrsim(
   allocation1 = 1, allocation2 = 1,
   accrualTime = c(0, cumsum(R[-length(R)])),
   accrualIntensity = gamma,
-  accrualDuration = sum(R),             # REQUIRED
+  n = sum(gamma * R),
   piecewiseSurvivalTime = 0,
   lambda1 = log(2) / median_ctrl,       # SAME as control (HR=1)
   lambda2 = log(2) / median_ctrl,
@@ -1676,12 +1648,8 @@ sim_h0 <- lrsim(
   maxNumberOfIterations = 10000,
   seed = 67890
 )
-```
 
-### Extracting results
-
-```r
-# lrsim() returns an S3 object with two components:
+# Extracting results: lrsim() returns an S3 object with two components:
 #   $overview  — list of aggregated metrics (mean events, timing, rejection rates)
 #   $sumdata   — data frame with per-iteration results
 # Do NOT index it like a flat data frame.
@@ -1704,8 +1672,6 @@ reject_per_stage <- sim_h1$overview$rejectPerStage
 median_events <- tapply(sim_h1$sumdata$totalEvents, sim_h1$sumdata$stageNumber, median)
 median_time <- tapply(sim_h1$sumdata$analysisTime, sim_h1$sumdata$stageNumber, median)
 ```
-
-**Non-binding futility (test.type=4) verification rule**: `gsDesign` computes both alpha AND power ignoring futility. ALL `lrsim()` calls must match — use `futilityBounds = rep(-6, k-1)` in BOTH H0 and H1 simulations. Including futility bounds gives "operational power" which does NOT match the analytical power.
 
 ### Verification pass/fail checks and log generation
 

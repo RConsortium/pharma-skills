@@ -53,3 +53,11 @@ near(z[2, ], c(1.97438, 1.97797, 1.98107), 5e-6)
 stopifnot(all(diff(z[2, ]) > 0))
 near(lock(c(290, 370), 500)[2], 2.40051, 5e-6)
 near(lock(c(290, 370), 540)[1:2], lock(c(290, 370), 500)[1:2])
+
+# Two-look inflation relative to the same design's fixed-sample information.
+two_look <- gsDesign(k = 2, test.type = 4, alpha = .025, beta = .1, sfu = sfLDOF)
+near(two_look$n.I[2] / two_look$n.fix, 1.03771, 5e-5)
+efficacy_only <- gsDesign(k = 2, test.type = 1, alpha = .025, beta = .1, sfu = sfLDOF)
+near(efficacy_only$n.I[2] / efficacy_only$n.fix, 1.00342, 5e-5)
+one_look <- gsSurv(k = 1)
+stopifnot(inherits(one_look, 'gsSurv'), length(one_look$n.I) == 1L)
