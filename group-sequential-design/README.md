@@ -17,7 +17,7 @@ Given a clinical trial scenario, this skill:
 5. **Evaluates NPH** — Optionally assesses power under non-proportional hazards (delayed effect, diminishing effect) using `gsDesign2` and `lrstat`
 6. **Verifies via simulation** — Runs `lrstat::lrsim()` to confirm power (within +/-2pp), type I error (within +/-0.5pp), events (within +/-5%), and timing (within +/-1 month)
 7. **Generates a Word report** — Produces a template-driven `.docx` with boundary tables, enrollment projections, sensitivity analyses, and verification results — zero hardcoded values
-8. **Recalculates boundaries at database lock** — When actual event counts at an interim or final analysis differ from plan (overrun/underrun), recomputes boundaries at observed information so total type I error stays exactly alpha (`analysis_time.md`)
+8. **Recalculates boundaries at database lock** — When actual event counts at an interim or final analysis differ from plan (overrun/underrun), recomputes boundaries at observed information so total type I error stays exactly alpha (Lock procedure in `SKILL.md`)
 
 ## Supported Design Patterns
 
@@ -58,7 +58,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 ## Requirements
 
 ### R (>= 4.1)
-- [`gsDesign`](https://cran.r-project.org/package=gsDesign) **>= 4.0** — group sequential boundaries and sample size (3.x cannot reproduce the run-stage procedures in `analysis_time.md`)
+- [`gsDesign`](https://cran.r-project.org/package=gsDesign) **>= 4.0** — group sequential boundaries and sample size (3.x cannot reproduce the run-stage procedures in `SKILL.md`)
 - [`gsDesign2`](https://cran.r-project.org/package=gsDesign2) — non-proportional hazards (AHR, analytical power)
 - [`lrstat`](https://cran.r-project.org/package=lrstat) — log-rank simulation for verification
 - [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) — multiplicity diagrams
@@ -77,13 +77,12 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
    └── .claude/skills/          # or .agents/skills/ for Pi and others
        └── group-sequential-design/
            ├── SKILL.md
-           ├── reference.md
-           ├── examples.md
-           ├── post_design.md
-           ├── analysis_time.md
            ├── scripts/
            │   ├── compute_event_prob.R
            │   └── gsd_report_template.py
+           ├── tests/
+           │   ├── check_anchors.R
+           │   └── lint_docs.py
            └── LICENSE
    ```
 
@@ -117,11 +116,9 @@ The skill will guide you through the remaining parameters interactively.
 
 | File | Purpose |
 |------|---------|
-| `SKILL.md` | Main entry point — Q&A workflow, 11-step design process, decision rules |
-| `reference.md` | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
-| `examples.md` | R code examples organized by design pattern |
-| `post_design.md` | IA timing checks, verification simulation procedure, pass/fail criteria |
-| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
+| `SKILL.md` | Complete guidance — workflow, decision rules, executable boundary and lock-recalculation recipes |
+| `tests/check_anchors.R` | Executable verification: runs the SKILL.md recipes and asserts every documented numeric anchor |
+| `tests/lint_docs.py` | Lints R snippets for known trap classes |
 | `scripts/compute_event_prob.R` | Event probability computation helper |
 | `scripts/gsd_report_template.py` | Template-driven Word report generator |
 

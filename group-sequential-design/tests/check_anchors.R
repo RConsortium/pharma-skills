@@ -14,7 +14,7 @@ near(colSums(plan$upper$prob), c(.025, .910748))
 
 # Exercise the two lock snippets, not just an independent reconstruction.
 path <- sub('^--file=', '', grep('^--file=', commandArgs(FALSE), value = TRUE))
-md <- readLines(file.path(dirname(normalizePath(path)), '..', 'analysis_time.md'),
+md <- readLines(file.path(dirname(normalizePath(path)), '..', 'SKILL.md'),
                 encoding = 'UTF-8')
 run_example <- function(header) {
   h <- which(startsWith(md, header))
@@ -23,8 +23,7 @@ run_example <- function(header) {
   end <- min(which(seq_along(md) > begin & md == '```'))
   eval(parse(text = md[(begin + 1):(end - 1)]), envir = parent.frame())
 }
-run_example('### Recalculate the current interim')
-run_example('### Recalculate the final-analysis')
+run_example('Example for efficacy-only LD-OBF')
 near(x_ia$n.I, c(290, 500))
 near(x_ia$timing[1], .58)
 near(fa$n.I, c(290, 540))
