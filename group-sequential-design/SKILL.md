@@ -63,4 +63,9 @@ achieved <- gsProbability(k=2, theta=0, n.I=fa$n.I, a=rep(-Inf,2), b=fa$upper$bo
 stopifnot(abs(fa$upper$bound[1]-u1_obs)<1e-6, abs(sum(achieved)-0.025)<1e-6)
 ```
 
+Common evaluation traps: total power of a fixed-boundary design is the LAST cumulative row of
+the upper crossing-probability matrix (gsProbability, gs_power_ahr), never the sum of per-look
+increments; interim spending keeps the planned FA denominator while the final analysis sits at
+t = 1 on observed events.
+
 Report planned and actual events, spending times, cumulative spend, Z and applicable HR boundaries side by side. Verify total spend before release.
