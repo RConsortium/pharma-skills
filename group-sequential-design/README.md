@@ -156,11 +156,18 @@ comparable (evals show identical answers), so the delta is prefill-side.
 Illustrative enterprise-tier pricing (adjust to your rate card; rates below are
 list-price placeholders, cache-hit at 10% of input price):
 
-| Premium tier | Uncached | Prompt-cached |
-|---|---:|---:|
-| Sonnet-class ($3/M in) | ~$1.00 / task | ~$0.10 / task |
-| Frontier-class ($15/M in) | ~$5.00 / task | ~$0.50 / task |
-| Frontier-class, per 1,000 tasks/yr | ~$5,000 / yr | ~$500 / yr |
+| Model (list, USD/MTok input) | FAT prefill/task | SLIM prefill/task | Saving/task | Cached-read saving/task |
+|---|---:|---:|---:|---:|
+| Fable 5.2 ($8 in / $40 out; cache read $0.20) | $2.80 | $0.13 | **$2.67** | $0.067 |
+| Opus 5.5 ($4 in / $20 out; cache read $0.20) | $1.40 | $0.06 | **$1.33** | $0.067 |
+| Sonnet 5.5 ($2 in / $10 out; cache read $0.10) | $0.70 | $0.03 | **$0.67** | $0.033 |
+
+Per 1,000 design tasks/year at Fable 5.2 uncached: ~$2,670/yr (cached-read steady state: ~$67/yr).
+Batch processing (published −50%) halves every figure. Cache write of the 19,000-token
+doc block is a one-time ~$0.19 at Fable write rate, i.e. negligible against the per-call read
+delta. Rates scraped from https://www.anthropic.com/pricing on 2026-12-17; substitute your
+enterprise/committed-use rate card (not public) by scaling linearly — the token delta
+(~333,600 prefill tokens/task) is the load-bearing number.
 
 Assumptions and caveats: ~3.5 bytes/token approximation; byte counts from `git show` on the
 evaluated heads; turn counts measured with one runner model on specified prompts (the +5.6
