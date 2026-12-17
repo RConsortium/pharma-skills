@@ -169,6 +169,18 @@ delta. Rates scraped from https://www.anthropic.com/pricing on 2026-12-17; subst
 enterprise/committed-use rate card (not public) by scaling linearly — the token delta
 (~333,600 prefill tokens/task) is the load-bearing number.
 
+Scale scenario (typical GSD workflow): hundreds of trials x dozens of candidate designs
+each (sizing, timing, spending sensitivity sweeps). Candidate sweeps are the conservative
+case for FAT and the amplifying case for the delta: the doc block is loaded once per session
+and then re-prefilled by EVERY call across ALL candidates. At 300 trials x 30 candidates
+x ~12 calls/candidate, FAT carries 66 KB of docs through ~108,000 model calls
+(~2.0B extra prefill tokens org-wide/yr) vs ~$16k at Fable list uncached; the measured
++5.6-call overhead adds ~50,000 extra frontier-model calls/yr at that volume (latency and
+rate-limit headroom, not just dollars). Prompt caching softens this by ~10x when the doc
+block sits early in the prefix (cache hits survive conversation growth), but batch/sweep
+sessions with interleaved tool results see lower hit rates in practice - treat $0.1-2k/yr
+cached and ~$16k/yr uncached-list as the envelope; enterprise rate card scales it linearly.
+
 Assumptions and caveats: ~3.5 bytes/token approximation; byte counts from `git show` on the
 evaluated heads; turn counts measured with one runner model on specified prompts (the +5.6
 turn difference for FAT is measured under held-constant prompts but not isolated from
