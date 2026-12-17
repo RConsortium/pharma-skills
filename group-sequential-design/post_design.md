@@ -182,7 +182,7 @@ The design is verified when ALL of the following hold:
 
 If any check fails, investigate and fix the design before delivering.
 
-**Non-binding futility (test.type=4) verification rule**: `gsDesign` computes both alpha AND power ignoring futility bounds. ALL `lrsim()` calls must match — disable futility bounds using `futilityBounds = rep(-6, k-1)` in BOTH H0 and H1 simulations. Including futility bounds gives "operational power" which does NOT match the analytical power and will cause verification to fail.
+**Non-binding futility (test.type=4) verification rule**: For nominal H0 alpha, disable futility in `lrsim()` with `futilityBounds = rep(-6, k-1)`. For H1 design power, pass the actual interim lower bounds (`x$lower$bound[seq_len(k-1)]`): `gsDesign` assumes stopping at those bounds under H1. Disable futility under H1 only for an explicitly stated no-futility power comparison, with the same rule in the analytical calculation.
 
 **Known acceptable discrepancy**:
 - Timing estimates from `calc_expected_events()` may differ from simulation by up to ~0.5 months due to continuous vs discrete enrollment modeling. This is within the ±1 month tolerance.

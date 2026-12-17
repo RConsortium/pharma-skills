@@ -2,10 +2,12 @@
 name: group-sequential-design
 description: >
   Design group sequential clinical trials for survival endpoints (OS, PFS, DFS) with interim analyses,
-  spending functions, boundaries, multiplicity, and event/enrollment prediction. Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, or enrollment/event timeline prediction for clinical trials.
+  spending functions, boundaries, multiplicity, and event/enrollment prediction. Also recalculates
+  interim and final-analysis boundaries when actual event counts at a database lock differ from plan
+  (overrun/underrun). Triggers on: Phase 3 trial design, sample size/events for survival endpoints, alpha spending, group sequential design, interim analysis planning, enrollment/event timeline prediction, or boundary recalculation at actual event counts for clinical trials.
 license: MIT
 compatibility: >
-  Requires R (>= 4.1) with gsDesign, gsDesign2, lrstat, graphicalMCP,
+  Requires R (>= 4.1) with gsDesign (>= 4.0), gsDesign2, lrstat, graphicalMCP,
   eventPred, ggplot2, jsonlite, and Python (>= 3.8) with python-docx.
   R packages must be installed before the design script can run; see README.md.
 ---
@@ -18,6 +20,7 @@ compatibility: >
 | `examples.md` | All R code examples organized by design pattern | When you need code for a specific pattern — read only the relevant section |
 | `post_design.md` | IA timing checks (warning messages, user options), verification procedure (pass criteria, lrsim code, log template) | After computing the design (step 6), before delivering |
 | `scripts/gsd_report_template.py` | Bundled Python report template — reads gsd_results.json, generates gsd_report.docx with zero hardcoded values | Step 9: copy to output dir and run (or extend for design-specific features) |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (interim IF vs planned FA target; FA remaining-alpha recalc; SAP checklist) | When the user supplies actual event counts from a database lock — skip the design workflow |
 
 Do NOT read these files upfront. Read them only when you reach the corresponding step.
 
@@ -64,6 +67,7 @@ When you write a script file, do not also include long reasoning or execute it w
    - Survival endpoints (time-to-event): OS, PFS, DFS, EFS
    - Single or co-primary endpoints; single or multiple nested populations (subgroup + ITT)
    - Pre-specified alpha spending, futility boundaries, multiplicity graphs
+   - Run-stage boundary recalculation at observed event counts (database-lock overruns/underruns with unchanged hypotheses) — see `analysis_time.md`
    - Non-proportional hazard evaluation as a sensitivity analysis on a fixed GSD
 
    **Out of scope — stop and explain.** If the user's request matches any of the patterns below, do NOT proceed with the GSD workflow. Instead, reply with the message template at the end of this step.
@@ -175,6 +179,16 @@ When you write a script file, do not also include long reasoning or execute it w
 - **Comparison table**: When the user requests a modification, automatically produce a before/after table showing all changed metrics. Bold improved values. Present before proceeding with verification.
 - **Ask before leaping**: When a structural change (merging IAs, changing triggers) makes parameters free or constrained differently, ask the user before re-deriving. See `reference.md` → "Design Iteration Guardrails".
 - **Over-powered hypotheses**: See `reference.md` → "Handling Over-Powered Hypotheses" for options (increase alpha vs accept derived power).
+
+### Run-Stage Recalculation (database lock with actual event counts)
+
+When the user provides actual event counts observed at an interim or final database lock — which
+in conventional practice include all events through the cutoff date and almost never equal the
+planned targets — do **not** run the 11-step design workflow. Read `analysis_time.md` and follow
+that procedure instead: interims spend at IF = observed events / **planned** FA event target;
+the final analysis is at t = 1 and spends all remaining alpha under MVN correlations
+`sqrt(min(d_j,d_k)/max(d_j,d_k))` computed from observed counts. Deliver the planned-vs-actual
+boundary table from `analysis_time.md` → "Output table format" and verify total spend = alpha.
 
 ### Sample Size and Study Duration
 
@@ -518,13 +532,13 @@ Based on the collected inputs, identify the closest design pattern from `example
 | Co-primary, alpha split, cross-endpoint triggers | Pattern 6 | "Co-Primary Shared-Timing Iterative Workflow" |
 | Co-primary, one endpoint tested at a single look only | Pattern 7 | "Co-Primary with Single-Look Endpoint" |
 
-**Single-look (k=1) endpoints**: When a co-primary endpoint has only one analysis (e.g., PFS tested only at the IA), `gsDesign(k=1)` and `gsSurv(k=1)` will fail. Use `compute_single_look_boundary()` from `examples.md` and `nSurv()` for the baseline. See `reference.md` → "gsDesign(k=1) failure" for details.
+**Single-look (k=1) endpoints**: `gsDesign(k=1)` fails timing validation. Use `gsSurv(k=1)` or `nSurv()` for a fixed-sample baseline. For a known event count (e.g., PFS tested only at the IA), use `compute_single_look_boundary()` from `examples.md`. See `reference.md` → "gsDesign(k=1) failure" for details.
 
 **Multi-population designs**: Use Pattern 5 for any design with 2+ populations. Boundaries are computed via `compute_gsd_boundaries()` per hypothesis, and multiplicity is controlled via Maurer-Bretz graphical method. See `reference.md` → "Multi-Population Design" for the alpha recycling priority rules and step-down vs alpha-split strategies.
 
    **Why Schoenfeld (not gsSurv/nSurv) for subgroup events:** `gsSurv()` and `nSurv()` treat the subgroup as an independent trial — they size enrollment as if the subgroup were the entire study. But in a multi-population design, the subgroup is a *fraction* of the total enrollment. Using `gsSurv()` for a 70%-prevalence subgroup effectively sizes the trial as if 100% of patients are in the subgroup, inflating the total N by up to 1/prevalence (e.g., ~43% for 70% prevalence). Instead, derive events analytically:
    1. Compute required events per hypothesis: `events = 4 × (z_α + z_β)² / log(HR)²` (Schoenfeld)
-   2. For multi-look hypotheses, apply the GSD inflation factor: `events_FA = events_schoenfeld × gsDesign(k, alpha, beta, sfu)$n.I[k] / gsDesign(k=1, alpha, beta)$n.I[1]`
+   2. For multi-look hypotheses, fit a sizing design `d` with the planned alpha, beta, timing, spending functions and test type. Apply `events_FA = ceiling(events_schoenfeld * d$n.I[k] / d$n.fix)` using that same design for both quantities.
    3. Compute per-patient event probability using `compute_event_prob()` (see `examples.md`), which integrates over the enrollment distribution
    4. Derive N from the bottleneck hypothesis: `N_sub = events_FA / event_prob`, then `N_total = N_sub / prevalence`
    5. Take the max N across all hypotheses
@@ -622,4 +636,4 @@ Quick pass criteria:
 - Events: within ±5% of calculated
 - Timing: within ±1 month of calculated
 
-**Non-binding futility**: use `futilityBounds = rep(-6, k-1)` in BOTH H0 and H1 `lrsim()` calls. See `examples.md` → "Verification with lrsim()" for the code.
+**Non-binding futility**: For nominal H0 alpha, disable futility with `futilityBounds = rep(-6, k-1)`. For H1 design power, simulate the actual interim lower bounds unless explicitly evaluating no-futility power against a matching analytical target. See `examples.md` → "Verification with lrsim()" for the code.

@@ -17,6 +17,7 @@ Given a clinical trial scenario, this skill:
 5. **Evaluates NPH** — Optionally assesses power under non-proportional hazards (delayed effect, diminishing effect) using `gsDesign2` and `lrstat`
 6. **Verifies via simulation** — Runs `lrstat::lrsim()` to confirm power (within +/-2pp), type I error (within +/-0.5pp), events (within +/-5%), and timing (within +/-1 month)
 7. **Generates a Word report** — Produces a template-driven `.docx` with boundary tables, enrollment projections, sensitivity analyses, and verification results — zero hardcoded values
+8. **Recalculates boundaries at database lock** — When actual event counts at an interim or final analysis differ from plan (overrun/underrun), recomputes boundaries at observed information so total type I error stays exactly alpha (`analysis_time.md`)
 
 ## Supported Design Patterns
 
@@ -57,7 +58,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 ## Requirements
 
 ### R (>= 4.1)
-- [`gsDesign`](https://cran.r-project.org/package=gsDesign) — group sequential boundaries and sample size
+- [`gsDesign`](https://cran.r-project.org/package=gsDesign) **>= 4.0** — group sequential boundaries and sample size (3.x cannot reproduce the run-stage procedures in `analysis_time.md`)
 - [`gsDesign2`](https://cran.r-project.org/package=gsDesign2) — non-proportional hazards (AHR, analytical power)
 - [`lrstat`](https://cran.r-project.org/package=lrstat) — log-rank simulation for verification
 - [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) — multiplicity diagrams
@@ -79,6 +80,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
            ├── reference.md
            ├── examples.md
            ├── post_design.md
+           ├── analysis_time.md
            ├── scripts/
            │   ├── compute_event_prob.R
            │   └── gsd_report_template.py
@@ -87,7 +89,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 
 2. Install the required R packages:
    ```r
-   install.packages(c("gsDesign", "gsDesign2", "lrstat", "graphicalMCP", "jsonlite"))
+   install.packages(c("gsDesign", "gsDesign2", "lrstat", "graphicalMCP", "eventPred", "ggplot2", "jsonlite"))
    ```
 
 3. Install the required Python package:
@@ -113,14 +115,15 @@ The skill will guide you through the remaining parameters interactively.
 
 ## Skill File Reference
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `SKILL.md` | ~620 | Main entry point — Q&A workflow, 11-step design process, decision rules |
-| `reference.md` | ~1090 | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
-| `examples.md` | ~1750 | R code examples organized by design pattern |
-| `post_design.md` | ~230 | IA timing checks, verification simulation procedure, pass/fail criteria |
-| `scripts/compute_event_prob.R` | — | Event probability computation helper |
-| `scripts/gsd_report_template.py` | — | Template-driven Word report generator |
+| File | Purpose |
+|------|---------|
+| `SKILL.md` | Main entry point — Q&A workflow, 11-step design process, decision rules |
+| `reference.md` | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
+| `examples.md` | R code examples organized by design pattern |
+| `post_design.md` | IA timing checks, verification simulation procedure, pass/fail criteria |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
+| `scripts/compute_event_prob.R` | Event probability computation helper |
+| `scripts/gsd_report_template.py` | Template-driven Word report generator |
 
 Files are read lazily during execution — only loaded when the workflow reaches the corresponding step.
 
