@@ -51,6 +51,43 @@ Each cell is the mean of 2 attempts.
 - The slim skill costs about 25% more per attempt than upstream ($0.33 vs $0.27) and takes about 50% longer, even though its SKILL.md is about a tenth the size. It takes about twice as many agent turns (more R runs and more waiting on background simulations), and every turn re-reads the whole conversation.
 - Either skill helps most on #107 (nested populations). The slim skill trails on #22 (co-primary PFS/OS).
 
+## Cost analysis: why the slim skill costs more
+
+The slim skill's text is cheap: its `SKILL.md` is about 1.2k tokens against about 13.5k for upstream, and either is read once and then served from the prompt cache. What costs money is how long the agent works after reading it.
+
+**Where the tokens go (mean per attempt, 6 cases × 2 attempts):**
+
+| | Upstream | Slim | No skill |
+|---|---|---|---|
+| Skill size | 54 KB | 4.7 KB | — |
+| Agent turns with tool calls | 16.8 | **31.1** | 13.1 |
+| R script runs | 10.6 | **17.9** | 8.3 |
+| Waits on background jobs (Monitor) | 0.2 | **3.6** | 0.3 |
+| Cache-read tokens (prefill) | 1.68M | **3.28M** | 1.17M |
+| Cache-write + new input tokens (prefill) | 128k | 130k | 102k |
+| Output tokens, including thinking (decode) | 95k | 106k | 88k |
+| **Cost** | **$0.27** | **$0.33** | **$0.17** |
+
+**How each token type is priced (Haiku 5.5 list prices per 1M tokens, prompts ≤100K):**
+
+| Token type | Phase | Price | Share of slim's bill* |
+|---|---|---|---|
+| Output, including thinking | decode | $0.50 | ~47% |
+| Cache write (1-hour cache, ~2× input) | prefill | ~$0.20 | ~23% |
+| Uncached input | prefill | $0.10 | ~0% |
+| Cache read (~0.1× input) | prefill | ~$0.01 | ~29% |
+
+\*Shares are computed from token counts at these list prices, not from per-request billing records. Prompts over 100K tokens are billed at 5× these rates ($0.50 input, $2.50 output). Long agent sessions cross that line on later turns, which is why actual costs are 2–3× what the base rates alone give.
+
+**What this means:**
+
+- Per token, decode (output) is the most expensive: 5× input and about 50× a cache read. Output is the largest single part of every arm's bill, about half.
+- Slim's extra cost over upstream is mostly **prefill**. It makes about 1.6M more cache reads per attempt (about 73% of the extra cost at base rates) and only about 11k more output tokens.
+- The cause is turn count. The slim skill gives guidance but no ready-made code, so the agent writes and re-runs R by trial and error (18 runs against 11) and more often backgrounds simulations and waits on them. Each extra turn re-reads the whole conversation, and the longer conversation pushes more turns past 100K tokens, where every token costs 5×.
+- Upstream's long skill costs more to read once but saves turns, so it finishes cheaper overall.
+
+**How cost was measured:** Claude Code's own cumulative `total_cost_usd` at the end of the session. Harbor 0.23 records only the cost at the agent's first stop, which undercounts sessions that resume after a background job. For example, one slim attempt on #107 cost $0.74, but Harbor recorded $0.33.
+
 ## Setup
 
 | Item | Value |
