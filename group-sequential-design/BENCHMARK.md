@@ -8,13 +8,13 @@ graded with [TrialDesignBench](https://pypi.org/project/trialdesignbench/) 1.7.2
 
 | Rank | Arm | Reward | Content score | Zeroed attempts | Min / attempt | $ / attempt |
 |---|---|---|---|---|---|---|
-| 1 | Upstream `group-sequential-design` (pharma-skills `4bd5632`) | **0.874** | 0.957 | 1 / 12 | 9.0 | 0.26 |
-| 2 | Slim `group-sequential-design` (this branch, 71-line SKILL.md) | **0.861** | 0.940 | 1 / 12 | 13.9 | 0.26 |
-| 3 | No skill | **0.767** | 0.932 | 2 / 12 | 9.3 | 0.17 |
+| 1 | Upstream `group-sequential-design` (pharma-skills `4bd5632`) | **0.874** | 0.957 | 1 / 12 | 9.0 | 0.27 |
+| 2 | Slim `group-sequential-design` (this branch, 71-line SKILL.md) | **0.861** | 0.940 | 1 / 12 | 13.9 | 0.33 |
+| 3 | No skill | **0.767** | 0.931 | 2 / 12 | 9.3 | 0.17 |
 
 - **Reward**: the official TrialDesignBench score, i.e. the mean question score. An attempt scores 0 if it fails a blocking check (for example, it edits the answer template).
 - **Content score**: the judge's rubric score alone, with the blocking checks ignored.
-- **Cost**: the agent's token cost at API list prices, reported by Harbor. Judge cost is not included.
+- **Cost**: the agent's token cost at API list prices, from Claude Code's final cumulative `total_cost_usd`. Harbor's recorded cost is not used, because it misses the extra turns an agent takes after waiting on background jobs. Judge cost is not included.
 
 ## Reward by case
 
@@ -42,13 +42,13 @@ Each cell is the mean of 2 attempts.
 | #113 | 0.926 | 0.914 | 0.926 |
 | #139 | 0.962 | 0.925 | 0.928 |
 | #169 | 0.986 | 1.000 | 1.000 |
-| **Mean** | **0.957** | **0.940** | **0.932** |
+| **Mean** | **0.957** | **0.940** | **0.931** |
 
 ## Takeaways
 
 - Both skills beat no skill on reward by about 0.1. Most of that gap comes from no-skill attempts that edited the answer template and were zeroed.
 - On content alone, the arms are within 0.025 of each other.
-- The slim skill matches upstream at the same cost per attempt, but takes about 50% longer.
+- The slim skill costs about 25% more per attempt than upstream ($0.33 vs $0.27) and takes about 50% longer, even though its SKILL.md is about a tenth the size. It takes about twice as many agent turns (more R runs and more waiting on background simulations), and every turn re-reads the whole conversation.
 - Either skill helps most on #107 (nested populations). The slim skill trails on #22 (co-primary PFS/OS).
 
 ## Setup
