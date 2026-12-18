@@ -39,7 +39,8 @@ BASE_PKGS = {"base", "stats", "utils", "graphics", "grDevices", "methods",
              "datasets", "tools", "parallel", "grid", "splines", "stats4", "compiler"}
 
 
-def strip_comment(line):
+def strip_comment(line, mask=False):
+    """Drop a trailing comment. With mask=True, also blank out string contents."""
     out, q, escaped = [], None, False
     for ch in line:
         if q:
@@ -49,6 +50,8 @@ def strip_comment(line):
                 escaped = True
             elif ch == q:
                 q = None
+            if mask and q:
+                ch = " "
         elif ch in "\"'":
             q = ch
         elif ch == "#":
@@ -57,16 +60,48 @@ def strip_comment(line):
     return "".join(out)
 
 
+def body_kind(code):
+    """Classify what follows the parameter list of the first function(...) on a line.
+
+    "brace": body opens with { on this line (or params continue onto later lines);
+    "pending": nothing follows, so a { may open on a later line;
+    "expr": unbraced expression body, which opens no scope.
+    """
+    m = FUNC_DEF.search(code)
+    level = 1
+    for j in range(m.end(), len(code)):
+        if code[j] == "(":
+            level += 1
+        elif code[j] == ")":
+            level -= 1
+            if level == 0:
+                rest = code[j + 1:].strip()
+                return "brace" if rest.startswith("{") else "pending" if not rest else "expr"
+    return "brace"
+
+
 def nesting_findings(lines, rel):
-    """Flag functions defined inside other function bodies (brace-depth heuristic)."""
-    found, stack, depth = [], [], 0  # stack: brace depth at which each function body opened
+    """Flag functions defined inside other function bodies (brace-depth heuristic).
+
+    Braces in strings/comments are ignored, and unbraced (expression-bodied)
+    functions do not open a scope.
+    """
+    found, stack, depth, pending = [], [], 0, False  # stack: brace depth at which each function body opened
     for n, raw in enumerate(lines, 1):
-        line = strip_comment(raw)
-        if FUNC_DEF.search(line) and stack:
-            found.append(("F3", "Major", "Function defined inside a function", rel, n, raw.strip()))
-        if FUNC_DEF.search(line):
-            stack.append(depth + 1)
-        for ch in line:
+        code = strip_comment(raw, mask=True)
+        if pending and code.strip():
+            if code.lstrip().startswith("{"):
+                stack.append(depth + 1)
+            pending = False
+        if FUNC_DEF.search(code):
+            if stack:
+                found.append(("F3", "Major", "Function defined inside a function", rel, n, raw.strip()))
+            kind = body_kind(code)
+            if kind == "brace":
+                stack.append(depth + 1)
+            elif kind == "pending":
+                pending = True
+        for ch in code:
             if ch == "{":
                 depth += 1
             elif ch == "}":

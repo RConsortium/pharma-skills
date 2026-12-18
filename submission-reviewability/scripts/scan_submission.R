@@ -31,7 +31,7 @@ rules <- list(
 base_pkgs <- c("base", "stats", "utils", "graphics", "grDevices", "methods",
                "datasets", "tools", "parallel", "grid", "splines", "stats4", "compiler")
 
-strip_comment <- function(line) {
+strip_comment <- function(line, mask = FALSE) {
   chars <- strsplit(line, "")[[1]]
   q <- ""
   escaped <- FALSE
@@ -41,13 +41,34 @@ strip_comment <- function(line) {
       if (escaped) escaped <- FALSE
       else if (ch == "\\") escaped <- TRUE
       else if (ch == q) q <- ""
+      if (mask && nzchar(q)) chars[i] <- " "
     } else if (ch %in% c("\"", "'")) {
       q <- ch
     } else if (ch == "#") {
       return(paste(chars[seq_len(i - 1)], collapse = ""))
     }
   }
-  line
+  paste(chars, collapse = "")
+}
+
+# What follows the parameter list of the first function(...) on a line:
+# "brace" (body opens with { or params continue), "pending" (nothing follows), "expr" (unbraced body).
+body_kind <- function(code) {
+  m <- regexpr("function\\s*\\(", code, perl = TRUE)
+  chars <- strsplit(code, "")[[1]]
+  level <- 1
+  for (j in seq(m + attr(m, "match.length"), length(chars))) {
+    if (j > length(chars)) break
+    if (chars[j] == "(") level <- level + 1
+    else if (chars[j] == ")") {
+      level <- level - 1
+      if (level == 0) {
+        rest <- trimws(paste(chars[seq_len(length(chars) - j) + j], collapse = ""))
+        return(if (startsWith(rest, "{")) "brace" else if (!nzchar(rest)) "pending" else "expr")
+      }
+    }
+  }
+  "brace"
 }
 
 findings <- list()
@@ -70,7 +91,7 @@ for (k in which(is_r)) {
                     error = function(e) stop(sprintf("Cannot scan %s: %s", rel, conditionMessage(e)), call. = FALSE))
   lines <- iconv(lines, "UTF-8", "UTF-8", sub = "?")
   if (length(lines) > 1000) add("F3", "Minor", sprintf("Long file (%d lines)", length(lines)), rel, 1, "")
-  depth <- 0; stack <- integer()
+  depth <- 0; stack <- integer(); pending <- FALSE
   for (n in seq_along(lines)) {
     raw <- lines[n]; line <- strip_comment(raw)
     for (r in rules) {
@@ -80,11 +101,19 @@ for (k in which(is_r)) {
     pkgs <- c(pkgs, sub(".*\\(\\s*(package\\s*=\\s*)?[\"']?", "", m))
     m <- regmatches(line, gregexpr("\\b[A-Za-z][A-Za-z0-9._]*:::?[A-Za-z_.]", line, perl = TRUE))[[1]]
     pkgs <- c(pkgs, sub(":.*", "", m))
-    # nested function definitions (brace-depth heuristic)
-    has_fun <- grepl("(<-|=)\\s*function\\s*\\(", line, perl = TRUE)
-    if (has_fun && length(stack) > 0) add("F3", "Major", "Function defined inside a function", rel, n, trimws(raw))
-    if (has_fun) stack <- c(stack, depth + 1)
-    for (ch in strsplit(line, "")[[1]]) {
+    # nested function definitions (brace-depth heuristic; strings masked, unbraced bodies skipped)
+    code <- strip_comment(raw, mask = TRUE)
+    if (pending && nzchar(trimws(code))) {
+      if (startsWith(trimws(code), "{")) stack <- c(stack, depth + 1)
+      pending <- FALSE
+    }
+    if (grepl("(<-|=)\\s*function\\s*\\(", code, perl = TRUE)) {
+      if (length(stack) > 0) add("F3", "Major", "Function defined inside a function", rel, n, trimws(raw))
+      kind <- body_kind(code)
+      if (kind == "brace") stack <- c(stack, depth + 1)
+      else if (kind == "pending") pending <- TRUE
+    }
+    for (ch in strsplit(code, "")[[1]]) {
       if (ch == "{") depth <- depth + 1
       else if (ch == "}") {
         depth <- depth - 1
