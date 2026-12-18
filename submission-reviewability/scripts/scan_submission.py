@@ -133,7 +133,10 @@ def main():
     if len(args) != 1 or not Path(args[0]).is_dir():
         sys.exit("usage: scan_submission.py <package_dir> [--json]")
     root = Path(args[0])
-    findings, pkgs, env = scan(root)
+    try:
+        findings, pkgs, env = scan(root)
+    except OSError as exc:
+        sys.exit(str(exc))
     if "--json" in sys.argv:
         print(json.dumps({"environment": env, "packages_referenced": pkgs,
                           "findings": [dict(zip(("id", "severity", "desc", "file", "line", "text"), f))

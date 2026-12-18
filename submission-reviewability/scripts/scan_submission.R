@@ -12,7 +12,7 @@ root <- normalizePath(args[1])
 
 rules <- list(
   list("E1", "Blocker", "Absolute/OS-specific path",
-       "[\"'](/(home|mnt|opt|usr|data|projects?|net|nas|u[0-9]*|Users)/|[A-Za-z]:[\\\\/]|\\\\\\\\[A-Za-z0-9._-]+\\\\|~/)"),
+       "[\"'](/(home|mnt|opt|usr|data|projects?|net|nas|u[0-9]*|Users)/|[A-Za-z]:[\\\\/]|(\\\\\\\\){1,2}[A-Za-z0-9._-]+\\\\|~/)"),
   list("E2", "Major", "Shell/OS-specific call or /tmp",
        "\\bsystem2?\\s*\\(|\\bshell\\s*\\(|[\"']/tmp\\b"),
   list("D1", "Major", "Environment variable / option dependency",
@@ -34,10 +34,13 @@ base_pkgs <- c("base", "stats", "utils", "graphics", "grDevices", "methods",
 strip_comment <- function(line) {
   chars <- strsplit(line, "")[[1]]
   q <- ""
+  escaped <- FALSE
   for (i in seq_along(chars)) {
     ch <- chars[i]
     if (nzchar(q)) {
-      if (ch == q) q <- ""
+      if (escaped) escaped <- FALSE
+      else if (ch == "\\") escaped <- TRUE
+      else if (ch == q) q <- ""
     } else if (ch %in% c("\"", "'")) {
       q <- ch
     } else if (ch == "#") {
@@ -63,7 +66,8 @@ names_lc <- tolower(basename(all_files))
 pkgs <- character()
 for (k in which(is_r)) {
   rel <- rel_all[k]
-  lines <- readLines(all_files[k], warn = FALSE, encoding = "UTF-8")
+  lines <- tryCatch(readLines(all_files[k], warn = FALSE, encoding = "UTF-8"),
+                    error = function(e) stop(sprintf("Cannot scan %s: %s", rel, conditionMessage(e)), call. = FALSE))
   lines <- iconv(lines, "UTF-8", "UTF-8", sub = "?")
   if (length(lines) > 1000) add("F3", "Minor", sprintf("Long file (%d lines)", length(lines)), rel, 1, "")
   depth <- 0; stack <- integer()
@@ -72,8 +76,8 @@ for (k in which(is_r)) {
     for (r in rules) {
       if (grepl(r[[4]], line, perl = TRUE)) add(r[[1]], r[[2]], r[[3]], rel, n, trimws(raw))
     }
-    m <- regmatches(line, gregexpr("\\b(library|require|requireNamespace)\\s*\\(\\s*[\"']?[A-Za-z][A-Za-z0-9._]*", line, perl = TRUE))[[1]]
-    pkgs <- c(pkgs, sub(".*\\(\\s*[\"']?", "", m))
+    m <- regmatches(line, gregexpr("\\b(library|require|requireNamespace)\\s*\\(\\s*(package\\s*=\\s*)?[\"']?[A-Za-z][A-Za-z0-9._]*", line, perl = TRUE))[[1]]
+    pkgs <- c(pkgs, sub(".*\\(\\s*(package\\s*=\\s*)?[\"']?", "", m))
     m <- regmatches(line, gregexpr("\\b[A-Za-z][A-Za-z0-9._]*:::?[A-Za-z_.]", line, perl = TRUE))[[1]]
     pkgs <- c(pkgs, sub(":.*", "", m))
     # nested function definitions (brace-depth heuristic)
