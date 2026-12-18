@@ -144,9 +144,8 @@ adsl <- adsl |>
     mode        = "last",
     filter_add  = (EXDOSE > 0 | EXTRT == "PLACEBO") & !is.na(EXENDTM)
   ) |>
-  mutate(
-    TRTSDT = as.Date(TRTSDTM),
-    TRTEDT = as.Date(TRTEDTM)
+  derive_vars_dtm_to_dt(
+    source_vars = exprs(TRTSDTM, TRTEDTM)
   )
 ```
 
