@@ -13,6 +13,7 @@ These skills produce artifacts that can feed into clinical trial design and regu
 | Skill | Description |
 |-------|-------------|
 | [group-sequential-design](group-sequential-design/) | Design group sequential clinical trials for survival endpoints (OS, PFS, DFS) with interim analyses, spending functions, multiplicity, and event/enrollment prediction |
+| [gsdose](gsdose/) | Design and analyze inferentially seamless phase 2/3 trials with dose selection — multi-arm multi-stage group sequential designs for oncology survival endpoints using the gsDose R package (inverse normal combination test, Dunnett closed testing, alpha-spending boundaries) |
 | [clinical-trial-simulation](clinical-trial-simulation/) | Design and simulate clinical trials using the TrialSimulator R package and produce a QC-ready build-order-spine report. Design-agnostic: composes from independent building blocks (endpoints, arms, milestones, regimens) rather than following a fixed catalog of design templates. |
 | [admiral/admiral-adsl](admiral/admiral-adsl/) | Derive ADaM Subject-Level Analysis Datasets (ADSL) from SDTM domains using the {admiral} R package. Encodes the workflow, function selection logic, and CDISC conventions for QC-ready, submission-traceable R code. |
 | [admiral/admiral-bds](admiral/admiral-bds/) | Derive ADaM BDS findings datasets (ADVS, ADLB) from SDTM VS/LB domains. Covers parameter assignment, baseline flagging, change from baseline, visit windowing, and ADLB normal range derivations. |
