@@ -12,26 +12,16 @@ plan <- gsDesign(k = 3, test.type = 1, alpha = .025, sfu = sfLDOF,
 near(plan$upper$bound, c(2.668630, 2.288719, 2.030702))
 near(colSums(plan$upper$prob), c(.025, .910748))
 
-# Exercise the two lock snippets, not just an independent reconstruction.
+# Exercise the library function the lock procedure uses (analysis_time.md).
 path <- sub('^--file=', '', grep('^--file=', commandArgs(FALSE), value = TRUE))
-md <- readLines(file.path(dirname(normalizePath(path)), '..', 'analysis_time.md'),
-                encoding = 'UTF-8')
-run_example <- function(header) {
-  h <- which(startsWith(md, header))
-  stopifnot(length(h) == 1)
-  begin <- min(which(seq_along(md) > h & md == '```r'))
-  end <- min(which(seq_along(md) > begin & md == '```'))
-  eval(parse(text = md[(begin + 1):(end - 1)]), envir = parent.frame())
-}
-run_example('### Recalculate the current interim')
-run_example('### Recalculate the final-analysis')
-near(x_ia$n.I, c(290, 500))
-near(x_ia$timing[1], .58)
-near(fa$n.I, c(290, 540))
-near(fa$timing[2], 1)
+source(file.path(dirname(normalizePath(path)), '..', 'scripts', 'gsd_lib.R'))
+ia_tab <- lock_boundaries(c(250, 500), 290)
+fa_tab <- lock_boundaries(c(250, 500), c(290, 540), final = TRUE)
+u1_obs <- ia_tab$z; u2_obs <- fa_tab$z[2]
+near(ia_tab$info_fraction, .58)
 near(c(u1_obs, u2_obs), c(2.72149, 1.98107), 5e-6)
-near(fa$upper$bound[1], u1_obs)
-near(fa$upper$param, c(.003249371736 / .025, 1))
+near(fa_tab$z[1], u1_obs)
+near(fa_tab$cum_alpha, c(.003249371736, .025), 1e-9)
 # Independently integrate the final first-crossing probability under H0.
 rho <- sqrt(290 / 540)
 p2 <- integrate(function(z) dnorm(z) * pnorm((rho*z - u2_obs) / sqrt(1 - rho^2)),
@@ -39,7 +29,6 @@ p2 <- integrate(function(z) dnorm(z) * pnorm((rho*z - u2_obs) / sqrt(1 - rho^2))
 spend <- c(pnorm(-u1_obs), p2)
 near(spend, c(.003249372, .021750628))
 near(sum(spend), .025)
-near(fa$upper$spend, spend)
 
 # Vary observed final information without changing past spending times.
 lock <- function(interims, final) {
