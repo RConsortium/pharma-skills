@@ -10,7 +10,7 @@ https://drive.google.com/file/d/1O9-SCJEoXGJv6J3YXuZZ1eiVB4Jk6Gao/view
 
 Given a clinical trial scenario, this skill:
 
-1. **Collects inputs** — Walks through 16 design questions (disease, endpoints, hazard ratios, enrollment, alpha spending, multiplicity strategy, etc.) one at a time
+1. **Collects inputs** — First asks whether this is a new design or a boundary recalculation at a database lock (Q0), then walks through 16 design questions (disease, endpoints, hazard ratios, enrollment, alpha spending, multiplicity strategy, etc.) one at a time
 2. **Computes the design** — Writes and executes an R script using `gsDesign`/`gsSurv()` with the N-first approach: fix enrollment from a feasibility range, then derive events, timing, and power
 3. **Handles multiplicity** — Builds a graphical testing strategy (Maurer-Bretz) with alpha recycling, step-down or alpha-split across populations and endpoints
 4. **Checks timing constraints** — Validates IA/FA timing against minimum follow-up, minimum gap, and enrollment duration; warns and offers fixes if violated
@@ -61,7 +61,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
 - [`gsDesign`](https://cran.r-project.org/package=gsDesign) **>= 4.0** — group sequential boundaries and sample size (3.x cannot reproduce the run-stage procedures in `analysis_time.md`)
 - [`gsDesign2`](https://cran.r-project.org/package=gsDesign2) — non-proportional hazards (AHR, analytical power)
 - [`lrstat`](https://cran.r-project.org/package=lrstat) — log-rank simulation for verification
-- [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) — multiplicity diagrams
+- [`graphicalMCP`](https://cran.r-project.org/package=graphicalMCP) + [`igraph`](https://cran.r-project.org/package=igraph) — multiplicity diagrams
 - [`eventPred`](https://cran.r-project.org/package=eventPred) — enrollment and event timeline prediction
 - [`ggplot2`](https://cran.r-project.org/package=ggplot2) — plots used in examples
 - [`jsonlite`](https://cran.r-project.org/package=jsonlite) — JSON I/O
@@ -82,14 +82,16 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
            ├── post_design.md
            ├── analysis_time.md
            ├── scripts/
-           │   ├── compute_event_prob.R
+           │   ├── gsd_lib.R               # executable rules (sourced by every R script)
+           │   ├── check_deliverables.py   # delivery gate
            │   └── gsd_report_template.py
+           ├── tests/
            └── LICENSE
    ```
 
 2. Install the required R packages:
    ```r
-   install.packages(c("gsDesign", "gsDesign2", "lrstat", "graphicalMCP", "eventPred", "ggplot2", "jsonlite"))
+   install.packages(c("gsDesign", "gsDesign2", "lrstat", "graphicalMCP", "igraph", "eventPred", "ggplot2", "jsonlite"))
    ```
 
 3. Install the required Python package:
@@ -117,13 +119,15 @@ The skill will guide you through the remaining parameters interactively.
 
 | File | Purpose |
 |------|---------|
-| `SKILL.md` | Main entry point — Q&A workflow, 11-step design process, decision rules |
-| `reference.md` | Design guidance, parameter tables, spending functions, alpha recycling rules, failure modes, N-first algorithm |
-| `examples.md` | R code examples organized by design pattern |
-| `post_design.md` | IA timing checks, verification simulation procedure, pass/fail criteria |
-| `analysis_time.md` | Run-stage boundary recalculation at observed event counts (overrun/underrun), SAP checklist, R examples |
-| `scripts/compute_event_prob.R` | Event probability computation helper |
+| `SKILL.md` | Entry point: Q0 (new design vs lock recalculation), the 11-step workflow, Q1–Q16, judgment calls |
+| `scripts/gsd_lib.R` | Executable rules: events, boundaries, multiplicity validation, timing resolution, lrsim verification, lock recalculation, results JSON. Each stops with a message naming the fix |
+| `scripts/check_deliverables.py` | Delivery gate: files, verification, timing acceptance, report freshness, no hardcoded design values (`--recalc` for locks) |
 | `scripts/gsd_report_template.py` | Template-driven Word report generator |
+| `examples.md` | One runnable recipe per design pattern (executed by the tests) |
+| `reference.md` | Judgment guide: strategy choices, alpha recycling rules, N levers, NPH options, report format |
+| `post_design.md` | What to show the user when a timing or verification check fails |
+| `analysis_time.md` | Run-stage boundary recalculation at observed event counts, SAP checklist |
+| `tests/` | `test_gsd_lib.R`, `check_anchors.R`, `run_doc_snippets.R`, `test_end_to_end.py`, `lint_docs.py` |
 
 Files are read lazily during execution — only loaded when the workflow reaches the corresponding step.
 
@@ -132,7 +136,20 @@ Files are read lazily during execution — only loaded when the workflow reaches
 - **N-first approach**: Sample size (N) is a top-level parameter determined from feasibility, not derived by the optimizer. All timing, events, and power flow from fixed enrollment.
 - **Event-driven timing**: IA/FA calendar times are determined by when target events accrue, with minimum follow-up and minimum gap as lower-bound constraints.
 - **Simulation-verified**: Every design must pass `lrstat::lrsim()` verification before delivery.
-- **Zero hardcoded reports**: The Word report reads every value from `gsd_results.json` — no numbers are typed into the report template.
+- **Zero hardcoded reports**: The Word report reads every value from `gsd_results.json`; `check_deliverables.py` fails on any design value typed into the report script.
+- **Rules as code, prose for judgment**: Constraints the agent must not break live in `scripts/gsd_lib.R` and the tests, not in instructions; the markdown keeps only the questions, the choices to present, and the report format.
+
+## Running the tests
+
+From the repository root (`RSCRIPT` = your Rscript):
+
+```bash
+Rscript group-sequential-design/tests/test_gsd_lib.R
+Rscript group-sequential-design/tests/check_anchors.R
+Rscript group-sequential-design/tests/run_doc_snippets.R
+RSCRIPT=Rscript python group-sequential-design/tests/test_end_to_end.py
+python group-sequential-design/tests/lint_docs.py
+```
 
 ## License
 

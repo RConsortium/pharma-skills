@@ -1,191 +1,77 @@
 # Run-Stage Boundary Recalculation (Actual Event Counts)
 
-The design workflow computes boundaries at **planned** event targets. In practice, database
-locks happen on calendar cutoff dates: the observed event count at an interim or final
-analysis is almost never the planned target (events accrue during the data-cleaning lag
-before lock, or accrue faster/slower than assumed). This procedure recomputes boundaries at
-the **observed** event counts so the total type I error stays at alpha under the canonical
-joint distribution (information proportional to event counts, non-informative analysis timing).
-It applies to
-standard group sequential designs only — the set of hypotheses, populations, and the spending
-function must be unchanged (adaptive changes remain out of scope).
+Use this when the user answered Q0 with **B) recalculate boundaries at a
+database lock**. Database locks fall on calendar cutoff dates, so observed
+event counts almost never equal the planned targets. This procedure recomputes
+boundaries at the **observed** counts so that total type I error stays exactly
+alpha. It applies only when hypotheses, populations, looks and spending
+functions are unchanged. An outcome-driven change is an adaptive design and out
+of scope.
 
-## When to use
+## The method (what `lock_boundaries()` computes)
 
-Trigger this procedure when the user provides actual event counts from a database lock —
-e.g. "the IA data cut has 290 PFS events, planned was 250 of 500", "final analysis overran
-the target", "recalculate the boundary at the actual events", "events accumulated by the
-cutoff date differ from the protocol plan".
+Notation: one-sided `alpha`, spending function `f(.)`, planned final target
+`D_plan`, observed events at look k `d_k`, efficacy bounds `u_k` (log-rank Z).
+Correlations always use observed counts: `rho_jk = sqrt(min(d_j, d_k) / max(d_j, d_k))`.
 
-## The two scenarios
+- **Interim (Scenario 1):** `t_k = d_k / D_plan`. The trial is not over, so the
+  IF stays anchored to the planned final target, and an overrun can push `t_k`
+  above the planned IF. The incremental spend is `alpha * (f(t_k) - f(t_{k-1}))`.
+- **Final (Scenario 2):** `t_K := 1` and the FA spends all remaining alpha.
+  - Overrun (`D > D_plan`): `u_K` rises slightly.
+  - Underrun (`D < D_plan`): `u_K` falls slightly. This is valid only if the
+    early final analysis followed a pre-specified, non-informative rule.
 
-Notation: total one-sided type I error `alpha`; spending function `f(.)` (LD-OBF, HSD, ...);
-planned final-analysis event target `D_plan` (fixed in the protocol); observed events at
-look k `d_k`; efficacy boundaries `u_k` on the log-rank Z scale; canonical joint distribution
-with independent increments `B_k = Z_k * sqrt(d_k)` and
+`lock_boundaries()` refuses the cases where this is not valid, and its error
+message is the answer to give the user:
+- an interim at `t_k >= 1`, which exhausts the spending;
+- an observed interim above a later planned look, which means re-planning the
+  future targets;
+- binding futility, where the lower bounds enter the crossing probabilities;
+- H0 crossing probabilities that do not reproduce the spend.
 
-```
-rho_jk = Corr(Z_j, Z_k) = sqrt( min(d_j, d_k) / max(d_j, d_k) )     <- square root of the event ratio
-```
+## Inputs to collect (one at a time, after Q0 = B)
 
-All correlations used below are built from **observed** event counts.
+1. Hypothesis(es) at this lock, with each one's planned event targets for every
+   analysis.
+2. The observed event count at each completed look, including this lock.
+3. Whether this lock is an interim or the final analysis.
+4. Alpha for each hypothesis at this lock. Use the protocol's initial alpha, or
+   the alpha after graph updates if a hypothesis was already rejected.
+5. The protocol's spending function and its parameter.
+6. Futility: none, non-binding, or binding.
+7. Allocation ratio, and HR0 if this is a non-inferiority test.
 
-### Scenario 1 — interim analysis (IF anchored to the planned final target)
+Confirm them in a table before computing.
 
-The trial is not over, so the information fraction at look k is measured against `D_plan`,
-no matter how many events actually accrued:
-
-```
-t_k     = d_k / D_plan                    (overrun: t_k may exceed the planned IF)
-alpha_k = alpha * ( f(t_k) - f(t_{k-1}) )  (incremental spend; t_0 = 0)
-```
-
-`u_k` solves the sequential equation under H0 (MVN with correlations from observed counts):
-
-```
-P_H0( Z_1 < u_1, ..., Z_{k-1} < u_{k-1}, Z_k >= u_k ) = alpha_k
-```
-
-At look 1 this is simply `u_1 = qnorm(1 - alpha * f(t_1))`.
-
-**Key asymmetry:** the IF uses **D_plan** in the denominator, but the MVN correlations use
-the **observed** d's. Only the final analysis renormalizes information to 1.
-
-### Scenario 2 — final analysis (t := 1, all remaining alpha)
-
-At the actual lock the observed final event count is `D = d_K` (overrun if > D_plan,
-underrun if <). The FA is at full information by definition, `t_K := 1`, and receives all
-unspent alpha:
-
-```
-alpha_K = alpha - sum_{k<K} alpha_k
-```
-
-`u_K` solves the K-variate orthant equation under the MVN with observed-count correlations:
-
-```
-P_H0( Z_1 < u_1, ..., Z_{K-1} < u_{K-1}, Z_K >= u_K ) = alpha_K
-```
-
-- Overrun (D > D_plan): u_K rises slightly — the interims carry less correlation
-  (rho_kK = sqrt(d_k / D_obs) shrinks as D grows), so more of the FA's marginal probability
-  mass is reachable without crossing.
-- Underrun (D < D_plan): u_K falls slightly — higher correlation with the interims
-  conditions away more of the Z_K distribution. The underrun rule (t := 1, spend all
-  remaining alpha) is valid only when the early final analysis follows a pre-specified,
-  non-informative rule (not chosen after seeing the treatment effect).
-
-## gsDesign (>= 4.0) implementation
-
-`gsDesign()` accepts observed information directly via `n.I` + `maxn.IPlan`; `sfPoints` is
-the escape hatch that injects an arbitrary **cumulative** alpha-spend sequence at the FA.
-Note: the old gsDesign 3.x `update()` method was removed in 4.x — do not use it.
-
-### Recalculate the current interim boundary
-
-Build the design with observed counts for completed looks and planned counts for future
-looks, keeping `maxn.IPlan = D_plan`:
+## `gsd_recalc.R`
 
 ```r
-# Planned: IA at 250 events, FA at 500 events, LD-OBF. Lock yields 290 events.
-x_ia <- gsDesign(
-  k = 2, test.type = 1, alpha = 0.025,
-  sfu = sfLDOF,
-  n.I = c(290, 500),        # observed at IA1, planned remaining
-  maxn.IPlan = 500          # IF denominator stays D_plan
-)
-u1_obs <- x_ia$upper$bound[1]   # = qnorm(1 - sfLDOF(alpha=0.025, t=290/500)$spend)
+skill_dir <- Sys.getenv("GSD_SKILL_DIR", "group-sequential-design")
+source(file.path(skill_dir, "scripts", "gsd_lib.R"))
+out_dir <- file.path(tempdir(), "gsd_recalc"); dir.create(out_dir, showWarnings = FALSE)
+
+# Planned: IA at 250 events, FA at 500 (LD-OBF, one-sided 0.025).
+ia <- lock_boundaries(planned = c(250, 500), observed = 290, alpha = 0.025, sfu = sfLDOF)
+fa <- lock_boundaries(planned = c(250, 500), observed = c(290, 540), alpha = 0.025,
+                      sfu = sfLDOF, final = TRUE)
+writeLines(format_lock_table(fa))
+jsonlite::write_json(list(hypotheses = list(list(name = "OS", alpha = 0.025, final = TRUE, table = fa))),
+                     file.path(out_dir, "gsd_recalc.json"), pretty = TRUE, auto_unbox = TRUE, digits = NA)
 ```
 
-### Recalculate the final-analysis boundary at the actual D
+For HSD spending, pass `sfu = sfHSD, sfupar = -4`. Then run
+`python <skill_dir>/scripts/check_deliverables.py <out_dir> --recalc`.
 
-Convert the interim spend into cumulative alpha **fractions** and append 1:
+**Multiple hypotheses at one lock:** each hypothesis has its own observed count
+and its own `D_plan`, so call `lock_boundaries()` once per hypothesis. If a
+hypothesis is rejected, update the graph with `graphicalMCP::graph_update()`
+and recompute the downstream hypotheses at the updated alpha. Never reuse the
+design-time alphas.
 
-```r
-spend_cum <- sfLDOF(alpha = 0.025, t = 290 / 500)$spend   # cumulative spend PROBABILITY
-D_obs <- 540
-fa <- gsDesign(
-  k = 2, test.type = 1, alpha = 0.025,
-  sfu = sfPoints,
-  sfupar = c(spend_cum / 0.025, 1),   # CUMULATIVE alpha fractions; last MUST be 1
-  n.I = c(290, D_obs),
-  maxn.IPlan = D_obs                  # FA at t = 1 by definition
-)
-u2_obs <- fa$upper$bound[2]
-```
-
-If an observed interim exceeds the *next planned* look's event count, the remaining planned
-`n.I` tail is no longer monotone (e.g. `n.I = c(410, 400, 500)` errors); re-plan the future
-look counts so `n.I` is strictly increasing before calling `gsDesign()`.
-
-Gotchas (all verified against gsDesign 4.0.0):
-
-- `sfupar` for `sfPoints` holds **cumulative** alpha fractions (like `f(t)`), NOT
-  per-look increments. `sfupar = c(0.2, 0.8)` spends 0.005 then 0.015 — total 0.02, not
-  0.025. For the FA use `cumulative_fraction, ..., 1.0`.
-- The achieved H0 crossing probabilities are read with
-  `gsProbability(k = K, theta = 0, n.I = n_obs, a = rep(-Inf, K), b = u)$upper$prob[, 1]`
-  (theta = 0 under H0; column 1 gives per-look crossing probabilities). Requires
-  gsDesign >= 4.0: gsDesign 3.11.0 errors on `-Inf` bounds ("NA/NaN/Inf in foreign
-  function call"); on 3.x use `a = rep(-20, K)`, which is numerically identical on 4.0.
-- Non-binding futility (`test.type = 4`) leaves efficacy boundaries identical to
-  `test.type = 1` (alpha computed ignoring futility) — verified. To re-derive futility
-  boundaries at the observed IF in the same call you must pass `beta` **and** the planned
-  design's `delta` (e.g. `delta = x_planned$delta`); without `delta` the lower bound
-  collapses onto the upper bound. Verified with `delta = 0.178337`: efficacy stays
-  2.7215/1.9811 while futility recomputes 1.2156 -> 1.1586 as D goes 500 -> 540.
-  With **binding** futility the efficacy equation above is not exact — the lower
-  boundaries must enter the crossing probability.
-- `sfX$spend` is already multiplied by alpha (cumulative probability), not a fraction.
-
-If total spend differs from alpha or historical boundaries change, stop and debug.
-
-### Conditional power at the interim (optional, for DSMB context)
-
-```r
-# x_ia = the interim design from Scenario 1 (planned FA information)
-z_obs <- 2.0  # placeholder: observed Z at the interim from the lock
-gsCP(x = x_ia, theta = log(1/0.7)/2, i = 1, zi = z_obs)  # $upper$prob[1,1] = P(cross FA | Z_1 = zi)
-```
-
-Use the design drift `theta = log(1/HR)/2` (per unit information) for conditional power
-under the design alternative. Use the design with the **planned** final information (the
-observed D is not known at the interim); leave `r` at its default (it is the integration
-grid size, default 18 — not a look index; verified exact vs closed form for k = 2).
-
-## Multiple hypotheses at one lock
-
-At a shared cutoff date each hypothesis has its own observed event count (per endpoint x
-population) and its own `D_plan`. Recalculate each hypothesis independently with its own
-`n.I` vector. If a hypothesis is rejected at the interim, update the multiplicity graph with
-`graphicalMCP::graph_update()` and recompute downstream boundaries at the weights returned
-by the update — do not reuse design-time alphas.
-
-## SAP pre-specification checklist
-
-A protocol/SAP using this procedure should state:
-
-1. Spending functions and their parameters are fixed at design; none may change at lock.
-2. IF convention: interims spend at `d_k / D_plan`; the FA is at `t = 1` and receives all
-   remaining alpha (covers overrunning and underrunning the final analysis).
-3. Number and target information of analyses, and the min-follow-up/min-gap constraints that
-   make overruns expected.
-4. Who performs the recalculation (unblinded statistician), blinded DSMB reporting format.
-5. Total type I error is re-partitioned, never increased.
-
-## Guardrails
-
-- Do **not** renormalize the interim IF to an anticipated final count (e.g. d_k / expected
-  D_obs) — only the planned FA target defines interim IF.
-- Correlations are the **square root** of the event ratio: an interim at half the final
-  information has rho = 0.707, not 0.5.
-- Overrun with `t_k >= 1` at an interim: the spending function has been fully exhausted;
-  no alpha remains for later looks. Flag it, stop, and involve a statistician.
-- Recalculation preserves the design's hypotheses, populations, and looks. If the sponsor
-  wants to change any of those because of interim results, that is an adaptive design —
-  out of scope (see scope check in SKILL.md).
-- Always report the planned-vs-actual table below; never silently substitute recalculated
-  boundaries for planned ones in deliverables.
+**Conditional power for the DSMB (optional):** call
+`gsCP(x = <planned design>, theta = drift(hr), i = k, zi = <observed Z>)` on
+the design with the **planned** final information.
 
 ## Output table format
 
@@ -194,11 +80,19 @@ A protocol/SAP using this procedure should state:
 | IA1      | 250             | 290               | 0.58 | 0.00325          | 2.721      | 0.726       |
 | FA       | 500             | 540               | 1.00 | 0.02500          | 1.981      | 0.843       |
 
-Show both planned and recalculated values side by side and state that total spend = alpha
-by construction. For the HR column: these recalculated objects are plain
-`gsDesign(n.I = ...)` designs, whose default `gsBoundSummary()` prints no HR rows (forcing
-`deltaname = "HR"` on such objects emits sign-inverted values > 1) — use the canonical
-1:1 superiority conversion `HR_bound = exp(-Z * 2 / sqrt(events))` (as in `examples.md` →
-"Event-Driven Design with Pre-Specified Events"; for HR0 ≠ 1: `HR0 * exp(...)`). The
-"always parse `gsBoundSummary()`" rule in `examples.md` applies to `gsSurv()` designs, where
-the HR boundary is not a fixed function of Z and events; do not mix the two regimes.
+`format_lock_table()` prints this table. Show planned and recalculated values
+side by side, and state that total spend = alpha (checked inside
+`lock_boundaries()`). Never silently replace the planned boundaries in a
+deliverable.
+
+## SAP pre-specification checklist
+
+1. Spending functions and their parameters are fixed at design time and do not
+   change at lock.
+2. IF convention: interims spend at `d_k / D_plan`. The FA is at `t = 1` and
+   receives all remaining alpha, which covers both overrun and underrun.
+3. The number of analyses, their target information, and the
+   min-follow-up/min-gap constraints that make overruns expected.
+4. Who does the recalculation (the unblinded statistician) and the blinded
+   DSMB reporting format.
+5. Total type I error is re-partitioned, never increased.

@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""End-to-end: Pattern 1 design -> verification -> Word report -> delivery gate.
+
+    RSCRIPT=/path/to/Rscript python group-sequential-design/tests/test_end_to_end.py
+
+Uses Rscript from $RSCRIPT or PATH. Simulations use a small override so the
+test runs in about a minute; the gate logic is identical.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+skill = Path(__file__).resolve().parent.parent
+rscript = os.environ.get("RSCRIPT") or shutil.which("Rscript")
+if not rscript:
+    sys.exit("set RSCRIPT to your Rscript executable")
+out = Path(tempfile.mkdtemp(prefix="gsd_e2e_"))
+env = dict(os.environ, GSD_SKILL_DIR=str(skill))
+
+
+def run(cmd, expect=0):
+    p = subprocess.run(cmd, cwd=out, env=env, capture_output=True, text=True)
+    if p.returncode != expect:
+        sys.exit(f"FAILED {cmd}\n{p.stdout}\n{p.stderr}")
+    return p.stdout
+
+
+md = (skill / "examples.md").read_text(encoding="utf-8").splitlines()
+blocks, i = [], 0
+while i < len(md):
+    if md[i] == "```r":
+        j = md.index("```", i + 1)
+        blocks.append("\n".join(md[i + 1:j]))
+        i = j
+    i += 1
+setup = blocks[0].replace('out_dir <- file.path(tempdir(), "gsd_example")', f'out_dir <- "{out.as_posix()}"')
+pattern1 = "\n".join(blocks[1:4])   # design, run-time triggers, write_results
+(out / "gsd_design.R").write_text(setup + "\n" + pattern1 + "\n", encoding="utf-8")
+run([rscript, "gsd_design.R"])
+
+verify = setup + """
+options(gsd.n_sim_override = 2000)
+r <- jsonlite::read_json(file.path(out_dir, "gsd_results.json"), simplifyVector = TRUE)
+spec <- list(events = c(r$events_ia, r$events_fa), z_upper = r$os_z_upper, z_lower = r$os_z_lower,
+             lambdaC = hazard_from_median(12), hr = 0.75, eta = dropout_hazard(0.012),
+             gamma = c(15, 30, 30), R = c(3, 3, r$enroll_duration - 6), alpha = 0.025,
+             power = r$os_power, times = c(r$ia_time, r$fa_time))
+h1 <- run_lrsim(spec, "H1"); h0 <- run_lrsim(spec, "H0")
+chk <- verification_checks(spec, h1, h0, "OS")
+chk$tolerance[chk$metric == "Type I error (H0)"] <- 1   # 2,000 sims: SE ~0.35 pp (test only)
+ver <- write_verification(chk, out_dir, "OS, 1 IA + FA", h1$n_sim)
+update_results(out_dir, verification = ver, n_sim = ver$n_sim)
+print(chk)
+"""
+(out / "gsd_verification.R").write_text(verify, encoding="utf-8")
+print(run([rscript, "gsd_verification.R"]))
+
+shutil.copy(skill / "scripts" / "gsd_report_template.py", out / "gsd_report.py")
+gate = [sys.executable, str(skill / "scripts" / "check_deliverables.py"), str(out)]
+print(run(gate, expect=1))                # docx missing -> gate must fail
+run([sys.executable, "gsd_report.py", str(out)])
+print(run(gate))                          # complete -> gate must pass
+
+# the gate catches a hardcoded design value
+with open(out / "gsd_report.py", "a", encoding="utf-8") as f:
+    f.write('\nNOTE = "N = 675 patients"\n')
+print(run(gate, expect=1))
+# Q0 = B: lock recalculation recipe from analysis_time.md, then the --recalc gate
+at = (skill / "analysis_time.md").read_text(encoding="utf-8").splitlines()
+i = at.index("```r"); j = at.index("```", i + 1)
+recalc = "\n".join(at[i + 1:j]).replace('out_dir <- file.path(tempdir(), "gsd_recalc")', f'out_dir <- "{out.as_posix()}"')
+(out / "gsd_recalc.R").write_text(recalc, encoding="utf-8")
+table = run([rscript, "gsd_recalc.R"])
+assert "| FA | 500 | 540 | 1.00 | 0.02500 | 1.981 | 0.843 |" in table, table
+print(run([sys.executable, str(skill / "scripts" / "check_deliverables.py"), str(out), "--recalc"]))
+print(f"test_end_to_end: PASS ({out})")
