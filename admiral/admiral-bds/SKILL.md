@@ -341,8 +341,45 @@ adlb <- adlb |>
   )
 ```
 
-**Toxicity grades:** If CTCAE grading is in scope, derive ATOXGR from LB.LBTOXGR
-using `derive_vars_merged()` and carry BTOXGR from baseline.
+**Toxicity grades (CTCAE):** Do not copy LB.LBTOXGR into ATOXGR and do not
+hand-code threshold chains with `case_when()`. Grade directionally with
+admiral so bidirectional tests (e.g. sodium, potassium) get both a low and
+a high grade, while high-only tests (e.g. ALT, AST) get ATOXGRH only and
+ATOXGRL stays NA; `high_indicator = "HIGH"` is required for ALT/AST.
+Derive BNRIND and the ATOXDSCL/ATOXDSCH descriptions
+(PARAMCD lookup) before grading.
+
+```r
+# REVIEW: Confirm the protocol-specified CTCAE version before choosing the
+#   criteria dataset (atoxgr_criteria_ctcv5 vs the v6 criteria). Do not
+#   assume v5.0.
+# REVIEW: Confirm the unit system. atoxgr_criteria_ctcv5 assumes SI units;
+#   US conventional-unit sites need
+#   atoxgr_criteria_ctcv5_uscv. Grades are wrong
+#   silently if units and criteria do not match.
+# REVIEW: Potassium high-direction coverage can be thin in pilot data;
+#   near-zero high grades may be a data-density limitation, not proof the
+#   derivation is wrong. Report grade counts per test and direction.
+adlb <- adlb |>
+  derive_var_atoxgr_dir(
+    new_var = ATOXGRL, tox_description_var = ATOXDSCL,
+    meta_criteria = atoxgr_criteria_ctcv5, criteria_direction = "L"
+  ) |>
+  derive_var_atoxgr_dir(
+    new_var = ATOXGRH, tox_description_var = ATOXDSCH,
+    meta_criteria = atoxgr_criteria_ctcv5, criteria_direction = "H",
+    high_indicator = "HIGH"
+  ) |>
+  derive_var_atoxgr()
+```
+
+**BTOXGR:** re-grade BASE with the same directional logic (run the grading
+pass with AVAL = BASE); do not copy the baseline record's ATOXGR with
+`derive_var_base()`, so QC can trace the baseline grade independently.
+Grades are character; assert the range before output:
+`stopifnot(all(adlb$ATOXGR %in% c(as.character(-4:4), NA)))` and the same
+for BTOXGR, ATOXGRL and ATOXGRH. Print grade counts per PARAMCD and
+direction. One ATOXGR/BTOXGR per USUBJID/PARAMCD/AVISIT (exclude DTYPE).
 
 ### Step 13 — Dataset attributes and final checks
 
