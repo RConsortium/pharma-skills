@@ -84,6 +84,7 @@ output/gsd_{disease}_{endpoints}_{YYYYMMDD}/
            ├── scripts/
            │   ├── gsd_lib.R               # executable rules (sourced by every R script)
            │   ├── check_deliverables.py   # delivery gate
+           │   ├── prepare_documents.py    # optional protocol and SAP reader
            │   └── gsd_report_template.py
            ├── tests/
            └── LICENSE
@@ -115,6 +116,24 @@ Invoke the skill by either:
 
 The skill will guide you through the remaining parameters interactively.
 
+### Starting from a long protocol or statistical analysis plan
+
+Before starting the session, put one question per line in `questions.txt`, for example
+“Which assumptions determine the target event count?” From the repository root, run
+the optional reader on UTF-8 text, Markdown or MMD exports. Extract PDF text first.
+
+```bash
+python group-sequential-design/scripts/prepare_documents.py --questions questions.txt --doc "Protocol v3" protocol.md --doc "SAP v2" sap.md --out review
+```
+
+Start the agent in the new `review/` directory and give it **only `prompt.md`** as
+the initial request. The reader selects up to 28,000 characters of verbatim passages.
+Follow the line references into `source.md` for missing context, split tables or
+lists, and conflicting amendments. `headings.txt` lists likely headings and `manifest.json`
+records the selected ranges and file hashes. Check figures against the originals.
+The reader uses only the Python standard library and runs locally. The output
+contains the complete documents, so handle it with the same care as the originals.
+
 ## Skill File Reference
 
 | File | Purpose |
@@ -123,11 +142,12 @@ The skill will guide you through the remaining parameters interactively.
 | `scripts/gsd_lib.R` | Executable rules: events, boundaries, multiplicity validation, timing resolution, lrsim verification, lock recalculation, results JSON. Each stops with a message naming the fix |
 | `scripts/check_deliverables.py` | Delivery gate: files, verification, timing acceptance, report freshness, no hardcoded design values (`--recalc` for locks) |
 | `scripts/gsd_report_template.py` | Template-driven Word report generator |
+| `scripts/prepare_documents.py` | Optional reader for question-specific excerpts and searchable full text |
 | `examples.md` | One runnable recipe per design pattern (executed by the tests) |
 | `reference.md` | Judgment guide: strategy choices, alpha recycling rules, N levers, NPH options, report format |
 | `post_design.md` | What to show the user when a timing or verification check fails |
 | `analysis_time.md` | Run-stage boundary recalculation at observed event counts, SAP checklist |
-| `tests/` | `test_gsd_lib.R`, `check_anchors.R`, `run_doc_snippets.R`, `test_end_to_end.py`, `lint_docs.py` |
+| `tests/` | `test_gsd_lib.R`, `check_anchors.R`, `run_doc_snippets.R`, `test_end_to_end.py`, `lint_docs.py`, `test_prepare_documents.py` |
 
 Files are read lazily during execution — only loaded when the workflow reaches the corresponding step.
 
@@ -149,6 +169,7 @@ Rscript group-sequential-design/tests/check_anchors.R
 Rscript group-sequential-design/tests/run_doc_snippets.R
 RSCRIPT=Rscript python group-sequential-design/tests/test_end_to_end.py
 python group-sequential-design/tests/lint_docs.py
+python group-sequential-design/tests/test_prepare_documents.py
 ```
 
 ## License
