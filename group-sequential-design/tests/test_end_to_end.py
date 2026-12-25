@@ -7,6 +7,7 @@ Uses Rscript from $RSCRIPT or PATH. Simulations use a small override so the
 test runs in about a minute; the gate logic is identical.
 """
 import json
+from zipfile import ZipFile
 import os
 import shutil
 import subprocess
@@ -68,13 +69,31 @@ print(run(gate))                          # complete -> gate must pass
 # A direct JSON edit must not bypass the R writer's checks.
 results = out / "gsd_results.json"
 original = results.read_bytes()
-for edit in ({"total_N": None}, {"timing_checks": {}},
+failed = json.loads(original)["verification"]
+failed["checks"][0]["pass"] = False
+inconsistent = json.loads(original)["verification"]
+inconsistent["checks"][0]["simulated"] = 0
+for edit in ({"total_N": None}, {"total_N": -50}, {"timing_checks": {}},
+             {"verification": {"all_pass": True}}, {"verification": failed},
+             {"min_gap": 20}, {"min_followup": 12}, {"verification": inconsistent}, {"events_ia": 210}, {"os_power": .935},
+             {"ia_time": 18, "fa_time": 21}, {"alpha_os": .02, "alpha_pfs": .015},
+             {"timing_checks": {"all_constraints_met": True, "min_followup_met": False}},
              {"timing_checks": {"all_constraints_met": False, "user_accepted": "false"}}):
     payload = json.loads(original)
     payload.update(edit)
     results.write_text(json.dumps(payload), encoding="utf-8")
+    (out / "gsd_report.docx").touch()  # Isolate content checks from the staleness check.
     run(gate, expect=1)
+payload = json.loads(original)
+payload["os_z_upper"][0] = "Inf"
+payload["os_hr_upper"][0] = None
+results.write_text(json.dumps(payload), encoding="utf-8")
+run([sys.executable, "gsd_report.py", str(out)])
+with ZipFile(out / "gsd_report.docx") as doc:
+    assert b"Not tested" in doc.read("word/document.xml")
 results.write_bytes(original)
+run([sys.executable, "gsd_report.py", str(out)])
+run(gate)
 
 # the gate catches a hardcoded design value
 with open(out / "gsd_report.py", "a", encoding="utf-8") as f:
@@ -88,4 +107,14 @@ recalc = "\n".join(at[i + 1:j]).replace('out_dir <- file.path(tempdir(), "gsd_re
 table = run([rscript, "gsd_recalc.R"])
 assert "| FA | 500 | 540 | 1.00 | 0.02500 | 1.981 | 0.843 |" in table, table
 print(run([sys.executable, str(skill / "scripts" / "check_deliverables.py"), str(out), "--recalc"]))
+lock = out / "gsd_recalc.json"
+saved = lock.read_bytes()
+for edit in ({"events_observed": 200}, {"info_fraction": .56}, {"total_spend_check": .05}):
+    data = json.loads(saved)
+    data["hypotheses"][0]["table"][-1].update(edit)
+    lock.write_text(json.dumps(data), encoding="utf-8")
+    run(gate + ["--recalc"], expect=1)
+lock.write_text('{"hypotheses":[]}', encoding="utf-8")
+run(gate + ["--recalc"], expect=1)
+lock.write_bytes(saved)
 print(f"test_end_to_end: PASS ({out})")

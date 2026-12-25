@@ -344,22 +344,41 @@ validate_multiplicity <- function(alpha_initial, tm, total_alpha = 0.025,
   if (any(diag(tm) != 0)) gsd_stop("Transition matrix diagonal must be 0.")
   if (any(rowSums(tm) > 1 + 1e-10)) gsd_stop("Transition matrix rows must sum to <= 1: ",
                                               paste(h[rowSums(tm) > 1 + 1e-10], collapse = ", "))
-  bad <- character(0)
-  for (from in names(gate_prereqs)) for (to in gate_prereqs[[from]])
-    if (tm[from, to] > 0)
-      bad <- c(bad, sprintf("  %s -> %s (weight %.3f): %s must already be rejected for %s to be testable",
-                            from, to, tm[from, to], to, from))
-  if (length(bad))
-    gsd_stop("Transition matrix Rule 3 violations:\n", paste(bad, collapse = "\n"),
-             "\nFix: route this alpha to an eligible recipient instead.")
+  if (length(gate_prereqs)) {
+    gated <- names(gate_prereqs)
+    if (!is.list(gate_prereqs) || is.null(gated) || anyDuplicated(gated) ||
+        !all(gated %in% h) || !all(vapply(gate_prereqs, is.character, logical(1))) ||
+        !all(unlist(gate_prereqs) %in% h))
+      gsd_stop("gate_prereqs must be a named list of known hypotheses.")
+    # A gate is bypassed if positive alpha can reach its recipient without
+    # passing through each prerequisite, including via an indirect transfer.
+    needs <- matrix(FALSE, length(h), length(h), dimnames = list(h, h))
+    for (g in gated) needs[g, gate_prereqs[[g]]] <- TRUE
+    for (via in h) needs <- needs | outer(needs[, via], needs[via, ], "&")
+    if (any(diag(needs))) gsd_stop("Gate prerequisites cannot contain cycles.")
+    if (any(needs & tm > 0)) gsd_stop("Rule 3: cannot transfer alpha back to a prerequisite.")
+    for (required in h[colSums(needs) > 0]) {
+      reached <- setdiff(h[alpha_initial > 0], required)
+      repeat {
+        next_h <- h[colSums(tm[reached, , drop = FALSE] > 0) > 0]
+        added <- setdiff(next_h, c(reached, required))
+        if (!length(added)) break
+        reached <- c(reached, added)
+      }
+      leak <- intersect(reached, h[needs[, required]])
+      if (length(leak))
+        gsd_stop("Alpha can reach ", paste(leak, collapse = ", "), " before ", required, ".")
+    }
+  }
   invisible(TRUE)
 }
 
 # Multiplicity diagram with the actual initial alpha on each node.
 plot_multiplicity <- function(alpha_initial, tm, path, hyp_names = names(alpha_initial),
-                              layout = NULL, width = NULL, height = NULL) {
+                              layout = NULL, width = NULL, height = NULL,
+                              total_alpha = sum(alpha_initial), gate_prereqs = NULL) {
   suppressPackageStartupMessages(library(graphicalMCP))
-  validate_multiplicity(alpha_initial, tm, sum(alpha_initial))
+  validate_multiplicity(alpha_initial, tm, total_alpha, gate_prereqs)
   g <- graph_create(hypotheses = unname(alpha_initial), transitions = unname(tm),
                     hyp_names = hyp_names)
   n <- length(alpha_initial)
@@ -428,12 +447,13 @@ check_timing <- function(times, enroll_end, min_followup = NULL, min_gap = NULL,
     list(pair = paste0(labels[i - 1], "-", labels[i]), gap = round(g, 2),
          met = is.null(min_gap) || g >= min_gap - 1e-9, operational_overlap = g < 6)
   }) else list()
-  fu <- if (k > 1) times[1] - enroll_end else NA_real_
+  fu <- times[1] - enroll_end
   ia_during_enrollment <- k > 1 && any(times[-k] < enroll_end)
   out <- list(
     min_followup_required = min_followup,
     min_followup_actual = round(fu, 2),
-    min_followup_met = k == 1 || is.null(min_followup) || fu >= min_followup - 1e-9,
+    min_followup_met = (k > 1 && is.null(min_followup)) ||
+      fu >= (if (is.null(min_followup)) 0 else min_followup) - 1e-9,
     min_gap_required = min_gap,
     min_gap_pairs = pairs,
     ia_during_enrollment = ia_during_enrollment,
@@ -537,6 +557,12 @@ lock_boundaries <- function(planned, observed, alpha = 0.025, sfu = sfLDOF,
   if (binding_futility)
     gsd_stop("lock_boundaries: with binding futility the lower bounds enter the crossing ",
              "probabilities; this procedure is not exact. Involve the trial statistician.")
+  if (K < 2) gsd_stop("lock_boundaries: specify a sequential plan with at least two looks.")
+  if (!is.numeric(planned) || any(!is.finite(planned)) || any(planned <= 0) || any(diff(planned) <= 0))
+    gsd_stop("Planned counts must be finite, positive and increasing.")
+  if (!m || !is.numeric(observed) || any(!is.finite(observed)) || any(observed <= 0))
+    gsd_stop("Observed counts must be finite and positive.")
+  if (!final && m == K) gsd_stop("All planned looks are present. Confirm the final lock with final = TRUE.")
   if (m > K) gsd_stop("lock_boundaries: more observed looks than planned analyses.")
   if (any(diff(observed) <= 0)) gsd_stop("lock_boundaries: observed counts must be strictly increasing.")
   if (final && m != K) gsd_stop("lock_boundaries: final = TRUE needs an observed count for every analysis.")
@@ -602,6 +628,10 @@ write_results <- function(results, out_dir) {
   if (length(nulls))
     gsd_stop("write_results: required keys are null: ", paste(nulls, collapse = ", "),
              ". Use 0 for min_followup/min_gap when the design has no interim.")
+  for (key in c("total_N", "n_sim")) {
+    v <- results[[key]]
+    if (!.finite_scalar(v) || v <= 0 || v != floor(v)) gsd_stop(key, " must be a positive integer.")
+  }
   if (!is.list(results$timing_checks) || !is.logical(results$timing_checks$all_constraints_met) ||
       length(results$timing_checks$all_constraints_met) != 1 || is.na(results$timing_checks$all_constraints_met))
     gsd_stop("timing_checks must include a logical all_constraints_met flag.")
@@ -618,6 +648,9 @@ update_results <- function(out_dir, ...) {
   edits <- list(...)
   if (length(edits) && (is.null(names(edits)) || any(!nzchar(names(edits))) || anyDuplicated(names(edits))))
     gsd_stop("update_results: supply uniquely named edits.")
+  if (!is.null(r$verification) && !"verification" %in% names(edits) &&
+      any(!names(edits) %in% c("timing_checks", "disease_setting", "feasible_range")))
+    r$verification <- NULL  # Design edits require a fresh verification.
   r[names(edits)] <- edits
   write_results(r, out_dir)
 }
