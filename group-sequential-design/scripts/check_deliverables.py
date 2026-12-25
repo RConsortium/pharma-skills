@@ -161,6 +161,13 @@ def check_design(out: Path):
         fails.append("multi-hypothesis design without multiplicity_diagram.png: call plot_multiplicity()")
     if (out / "gsd_report.docx").stat().st_mtime < (out / "gsd_results.json").stat().st_mtime:
         fails.append("gsd_report.docx is older than gsd_results.json: re-run python gsd_report.py <out_dir>")
+    if r.get("report_format") == "survival-v1":
+        from survival_report import validate
+        try:
+            fails.extend(validate(out, r))
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            fails.append(f"Invalid survival report data: {exc}")
+        return fails
     for line, lit in hardcoded_values(out / "gsd_report.py", r):
         fails.append(f"gsd_report.py:{line} hardcodes {lit}, a design value: put it in gsd_results.json "
                      "and read it with j('key')")

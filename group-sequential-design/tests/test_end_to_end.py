@@ -117,4 +117,28 @@ for edit in ({"events_observed": 200}, {"info_fraction": .56}, {"total_spend_che
 lock.write_text('{"hypotheses":[]}', encoding="utf-8")
 run(gate + ["--recalc"], expect=1)
 lock.write_bytes(saved)
+# Standard workflow, including stale results and edited Word tables.
+from docx import Document
+
+standard = out / "standard"
+standard.mkdir()
+design = standard / "gsd_design.R"
+finish = [sys.executable, str(skill / "scripts" / "finish.py"), str(standard)]
+standard_gate = gate[:-1] + [str(standard)]
+for args in ('"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01',
+             '"OS", c(218,335), c(8,16,24,32,40), c(1,1,1,1,11), log(2)/14, .70, .006, futility=-6'):
+    design.write_text('source(file.path(Sys.getenv("GSD_SKILL_DIR"),"scripts","gsd_lib.R"))\n'
+                      f'write_survival_design(Sys.getenv("GSD_OUT_DIR"), "Test", {args})\n')
+    assert "check_deliverables: PASS" in run(finish)
+    document = standard / "gsd_report.docx"
+    doc = Document(document)
+    doc.tables[1].cell(1, 1).text = "999"
+    doc.save(document)
+    assert "Word tables differ" in run(standard_gate, expect=1)
+design.write_text("# no design written")
+run(finish, expect=1)
+custom = standard / "gsd_report.py"
+custom.write_text("# customized")
+run(finish, expect=1)
+assert custom.read_text() == "# customized"
 print(f"test_end_to_end: PASS ({out})")

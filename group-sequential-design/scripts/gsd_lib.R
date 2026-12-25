@@ -79,6 +79,7 @@ local({
       })
     }
   }
+  register("survival", "write_survival_design")
   register("events", c("schoenfeld_events", "gs_inflation", ".check_prevalence", ".check_hazards",
     ".event_counts", "expected_events", "events_at", "max_events", "find_event_time",
     "event_prob", "n_from_events", "estimate_min_N", "min_if_past_enrollment", "gssurv_fixed_N"))
