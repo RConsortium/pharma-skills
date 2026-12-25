@@ -55,7 +55,24 @@ def tables(r):
 def validate(out, r):
     s = r["spec"]
     prefix = r["endpoints"].lower() + "_"
-    for field in ("power", "events", "z_upper"):
+    snapshot = r["verification"].get("design", {})
+    if not snapshot or any(k not in r or r[k] != v for k, v in snapshot.items()):
+        return ["Design changed since simulation. Run verification again."]
+    expected = {"Type I error (H0)": 100 * s["alpha"], "Power (H1)": 100 * s["power"]}
+    for i, events in enumerate(s["events"]):
+        look = "FA" if i == len(s["events"]) - 1 else f"IA{i + 1}"
+        expected[f"Events at {look}"] = events
+        expected[f"Timing {look} (mo)"] = s["times"][i]
+    for row in r["verification"]["checks"]:
+        if row["hypothesis"] == r["endpoints"] and row["metric"] in expected:
+            if abs(expected.pop(row["metric"]) - row["calculated"]) > 1e-6:
+                return [f"Verification disagrees with design for {row['metric']}"]
+    if expected:
+        return ["Missing verification for " + ", ".join(expected)]
+    fields = ["power", "events", "z_upper", "alpha"]
+    if r["futility"] is not None:
+        fields.append("z_lower")
+    for field in fields:
         if r[prefix + field] != s[field]:
             return [f"Inconsistent {field} between design and simulation inputs"]
     if r["total_N"] != round(sum(g * t for g, t in zip(as_list(s["gamma"]), as_list(s["R"])))):

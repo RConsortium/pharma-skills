@@ -84,6 +84,11 @@ fails(find_event_time(NA_real_, .05, .75, .001, 25, 23), 'positive finite')
 fails(find_event_time(100, .05, .75, .001, 25, 23, horizon = -1), 'horizon')
 
 # The last patient has 12 months of follow-up at month 36. No events occur later.
+fails(find_event_time(490, .15, .8, .03, 25, 24), "infinite follow-up")
+near(events_at(find_event_time(539, .05, .75, .001, 25, 23), .05, .75, .001, 25, 23), 539)
+fails(expected_events(30, .05, .75, .001, c(20, 30, 40), c(3, 0, 12)), "positive duration")
+fails(gs_bounds(c(200, 400, 500), .025, .65, test.type = 4, beta = .1, sflpar = -2),
+      "No continuation region")
 plateau <- expected_events(264, c(.08, 0), .7, 0, 25, 24, S = 12)
 near(find_event_time(plateau, c(.08, 0), .7, 0, 25, 24, S = 12), 36, 1e-4)
 fails(find_event_time(500, log(2), .75, 0, 25, 20), 'fewer expected events')

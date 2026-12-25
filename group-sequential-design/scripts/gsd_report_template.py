@@ -554,7 +554,10 @@ for imp in improvements:
     add_para(doc, f"  \u2022  {imp}")
 
 if not improvements:
-    add_para(doc, "No immediate improvements identified. The design meets all targets.")
+    if os_power and os_power < power_target:
+        add_para(doc, f"OS power is {os_power:.2f}%, below the {power_target:g}% target.")
+    else:
+        add_para(doc, "No additional changes suggested by the automated checks.")
 
 doc.add_paragraph()
 

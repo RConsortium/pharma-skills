@@ -44,6 +44,8 @@ gs_bounds <- function(events, alpha, hr, hr0 = 1, ratio = 1,
   z <- d$upper$bound
   if (d$k != k || !isTRUE(all.equal(as.numeric(d$n.I), as.numeric(events))))
     gsd_stop("gs_bounds: gsDesign changed the requested analysis schedule.")
+  if (test.type %in% c(3, 4) && any(d$lower$bound[-k] >= z[-k]))
+    gsd_stop("No continuation region at an interim. Review event targets and futility spending.")
   # Stored crossing probabilities are incremental and indexed by drift.
   col <- match(th, d$theta)
   if (is.na(col)) gsd_stop("gs_bounds: design does not contain the requested drift.")

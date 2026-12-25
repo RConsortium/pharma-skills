@@ -33,8 +33,8 @@ gs_inflation <- function(k, timing = NULL, alpha = 0.025, beta = 0.1,
     gsd_stop("lambdaC must contain finite nonnegative hazards.")
   if (!is.numeric(gamma) || !length(gamma) || any(!is.finite(gamma)) || any(gamma < 0))
     gsd_stop("gamma must contain finite nonnegative enrollment rates.")
-  if (!is.numeric(R) || any(!is.finite(R)) || any(R < 0) || sum(R) <= 0)
-    gsd_stop("R must be finite and nonnegative with positive duration: fix N first (enrollment_for_N), then compute events.")
+  if (!is.numeric(R) || any(!is.finite(R)) || !length(R) || any(R <= 0))
+    gsd_stop("R must be finite with a positive duration for each enrollment period. Remove zero-length periods and their rates.")
   if (!.finite_scalar(eta) || eta < 0) gsd_stop("eta is a monthly hazard >= 0; use dropout_hazard(annual_rate).")
   if (length(S) != length(lambdaC) - 1 || (length(S) && !is.numeric(S)))
     gsd_stop("piecewise lambdaC needs length(S) == length(lambdaC) - 1 breakpoints.")
@@ -96,6 +96,22 @@ find_event_time <- function(target, lambdaC, hr, eta, gamma, R, ratio = 1,
   # floating point arithmetic rounds the event expectation up to enrollment.
   if (target >= sum(gamma * R) * prevalence)
     gsd_stop("A finite analysis time requires fewer expected events than enrolled patients.")
+  # With dropout, even the eventual event count can be below enrollment.
+  # Work backwards through the hazard intervals to get lifetime event probability.
+  if (tail(lambdaC, 1) > 0 && abs(target - cap) <= tol) {
+    lifetime <- function(h) {
+      p <- tail(h, 1) / (tail(h, 1) + eta)
+      widths <- diff(c(0, S))
+      for (i in rev(seq_along(widths))) {
+        rate <- h[i] + eta
+        if (rate > 0) p <- p + (h[i] / rate - p) * (-expm1(-rate * widths[i]))
+      }
+      p
+    }
+    limit <- sum(gamma * R) * prevalence *
+      (lifetime(lambdaC) + ratio * lifetime(lambdaC * hr)) / (1 + ratio)
+    if (target >= limit - tol) gsd_stop("Target is only reached at infinite follow-up.")
+  }
   if (any(lambdaC == 0) || abs(target - cap) <= tol) {
     # A flat event curve can have many roots. Locate the first crossing.
     lo <- 0
@@ -107,7 +123,9 @@ find_event_time <- function(target, lambdaC, hr, eta, gamma, R, ratio = 1,
     }
     return(hi)
   }
-  uniroot(function(t) ev(t) - target, c(0, end), tol = 1e-4, check.conv = TRUE)$root
+  root <- uniroot(function(t) ev(t) - target, c(0, end), tol = 1e-10, check.conv = TRUE)$root
+  # Keep numerical overshoot from adding an event when events_at applies ceiling.
+  if (ev(root) > target) max(0, root - 1e-10) else root
 }
 
 # Per-patient event probability at analysis_time (patients enrolled by then).

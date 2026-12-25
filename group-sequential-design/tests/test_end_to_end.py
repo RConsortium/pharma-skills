@@ -3,8 +3,7 @@
 
     RSCRIPT=/path/to/Rscript python group-sequential-design/tests/test_end_to_end.py
 
-Uses Rscript from $RSCRIPT or PATH. Simulations use a small override so the
-test runs in about a minute; the gate logic is identical.
+Uses Rscript from $RSCRIPT or PATH and the standard simulation tolerances.
 """
 import json
 from zipfile import ZipFile
@@ -44,7 +43,6 @@ pattern1 = "\n".join(blocks[1:4])   # design, run-time triggers, write_results
 run([rscript, "gsd_design.R"])
 
 verify = setup + """
-options(gsd.n_sim_override = 2000)
 r <- jsonlite::read_json(file.path(out_dir, "gsd_results.json"), simplifyVector = TRUE)
 spec <- list(events = c(r$events_ia, r$events_fa), z_upper = r$os_z_upper, z_lower = r$os_z_lower,
              lambdaC = hazard_from_median(12), hr = 0.75, eta = dropout_hazard(0.012),
@@ -52,7 +50,7 @@ spec <- list(events = c(r$events_ia, r$events_fa), z_upper = r$os_z_upper, z_low
              power = r$os_power, times = c(r$ia_time, r$fa_time))
 h1 <- run_lrsim(spec, "H1"); h0 <- run_lrsim(spec, "H0")
 chk <- verification_checks(spec, h1, h0, "OS")
-chk$tolerance[chk$metric == "Type I error (H0)"] <- 1   # 2,000 sims: SE ~0.35 pp (test only)
+
 ver <- write_verification(chk, out_dir, "OS, 1 IA + FA", h1$n_sim)
 update_results(out_dir, verification = ver, n_sim = ver$n_sim)
 print(chk)
@@ -91,6 +89,7 @@ results.write_text(json.dumps(payload), encoding="utf-8")
 run([sys.executable, "gsd_report.py", str(out)])
 with ZipFile(out / "gsd_report.docx") as doc:
     assert b"Not tested" in doc.read("word/document.xml")
+    assert b"meets all targets" not in doc.read("word/document.xml")
 results.write_bytes(original)
 run([sys.executable, "gsd_report.py", str(out)])
 run(gate)
@@ -125,7 +124,8 @@ standard.mkdir()
 design = standard / "gsd_design.R"
 finish = [sys.executable, str(skill / "scripts" / "finish.py"), str(standard)]
 standard_gate = gate[:-1] + [str(standard)]
-for args in ('"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01',
+for args in ('"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01, sfu=sfHSD, sfupar=-3',
+             '"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01',
              '"OS", c(218,335), c(8,16,24,32,40), c(1,1,1,1,11), log(2)/14, .70, .006, futility=-6'):
     design.write_text('source(file.path(Sys.getenv("GSD_SKILL_DIR"),"scripts","gsd_lib.R"))\n'
                       f'write_survival_design(Sys.getenv("GSD_OUT_DIR"), "Test", {args})\n')
@@ -139,7 +139,24 @@ for args in ('"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01',
     assert f"{share:.1%} of the one-sided alpha budget" in prose
     assert f"{results[prefix + 'cum_power'][0]:.1%}" in prose
     assert ("may continue despite a futility signal" in prose) == ("futility=" in args)
+    if "sfupar=" in args:
+        assert "sfupar = -3" in results["spending"]
+        assert abs(results["pfs_z_upper"][0] - 2.349230) < 1e-6
     assert prose.count("percentage points") == 1
+    result_file = standard / "gsd_results.json"
+    for change in ("missing", "tolerance", "hr"):
+        changed = json.loads(result_file.read_text(encoding="utf-8"))
+        rows = changed["verification"]["checks"]
+        if change == "missing":
+            rows.pop(1)
+        elif change == "tolerance":
+            rows[1].update(simulated=10, tolerance=10)
+        else:
+            changed["spec"]["hr"] = .99
+        result_file.write_text(json.dumps(changed), encoding="utf-8")
+        run([sys.executable, str(standard / "gsd_report.py"), str(standard)])
+        run(standard_gate, expect=1)
+        result_file.write_text(json.dumps(results), encoding="utf-8")
     doc.tables[1].cell(1, 1).text = "999"
     doc.save(document)
     assert "Word tables differ" in run(standard_gate, expect=1)

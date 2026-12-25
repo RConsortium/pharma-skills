@@ -82,6 +82,7 @@ def check_verification(out, r):
     log = (out / "gsd_verification_log.md").read_text(encoding="utf-8")
     if log.strip().splitlines()[-1:] != ["## Overall: PASS"]:
         fails.append("Verification log does not end with an overall pass")
+    groups = {}
     for row in checks:
         if not isinstance(row, dict) or row.get("pass") is not True:
             fails.append("Missing or failed verification row")
@@ -90,6 +91,21 @@ def check_verification(out, r):
         if not all(map(finite, (calc, sim, tol))) or tol < 0 or abs(calc - sim) > tol + 1e-10:
             fails.append(f"Invalid or out-of-tolerance result for {row.get('metric')}")
             continue
+        label, metric = row.get("hypothesis"), row.get("metric")
+        if not isinstance(label, str) or not isinstance(metric, str):
+            fails.append("Missing verification label or metric")
+            continue
+        metrics = groups.setdefault(label, set())
+        if metric in metrics:
+            fails.append(f"Duplicate verification metric for {label}: {metric}")
+        metrics.add(metric)
+        limit = {"Power (H1)": 2, "Type I error (H0)": 0.5}.get(metric)
+        if metric.startswith("Events at "):
+            limit = 0.05 * calc
+        elif metric.startswith("Timing "):
+            limit = 1
+        if limit is not None and tol > limit + 1e-10:
+            fails.append(f"Excessive tolerance for {metric}")
         # The single-endpoint layout stores power as a proportion and checks in pp.
         endpoint = r.get("endpoints")
         if endpoint in ("OS", "PFS", "DFS") and row.get("hypothesis") == endpoint:
@@ -98,6 +114,10 @@ def check_verification(out, r):
                    "Timing IA1 (mo)": "ia_time", "Timing FA (mo)": "fa_time"}.get(row.get("metric"))
             if key in r and (not finite(r[key]) or abs(r[key] * (100 if key == power_key else 1) - calc) > 1e-6):
                 fails.append(f"{key} changed since verification")
+    for label, metrics in groups.items():
+        required = {"Power (H1)", "Type I error (H0)", "Events at FA"}
+        if not required <= metrics:
+            fails.append(f"Incomplete verification for {label}: {sorted(required - metrics)}")
     return fails
 
 
@@ -207,6 +227,10 @@ def check_recalc(out: Path):
                 or any(a > b for a, b in zip(spend, spend[1:]))
                 or h["final"] and abs(spend[-1] - alpha) > 1e-6):
             fails.append(f"{name}: invalid cumulative alpha spending")
+        if h["final"] and increasing(planned) and increasing(observed):
+            for n, fraction in zip(observed[:-1], fractions[:-1]):
+                if finite(fraction) and abs(fraction - n / planned[-1]) > 5.001e-5:
+                    fails.append(f"{name}: interim information does not match observed events")
         for row in rows:
             if (not all(finite(row.get(k)) for k in ("z", "hr", "total_spend_check"))
                     or row["hr"] <= 0 or abs(row["total_spend_check"] - alpha) > 1e-6):
