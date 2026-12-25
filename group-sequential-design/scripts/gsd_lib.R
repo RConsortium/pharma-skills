@@ -26,8 +26,9 @@ dropout_hazard     <- function(annual_rate) -log(1 - annual_rate) / 12
 drift <- function(hr, hr0 = 1, ratio = 1) log(hr0 / hr) * sqrt(ratio) / (1 + ratio)
 
 # HR at a Z boundary for an event-driven design (any ratio, NI margin hr0).
+# zn2hr uses the ordering of hr1 and hr0 to set the favorable direction.
 hr_at_bound <- function(z, events, hr0 = 1, ratio = 1)
-  hr0 * exp(-z * (1 + ratio) / sqrt(ratio * events))
+  gsDesign::zn2hr(z, events, ratio = ratio, hr0 = hr0, hr1 = hr0 / 2)
 
 # ---- Enrollment --------------------------------------------------------------
 
@@ -59,7 +60,9 @@ schoenfeld_events <- function(alpha, power, hr, hr0 = 1, ratio = 1) {
   if (!(alpha > 0 && alpha < 0.5)) gsd_stop("schoenfeld_events: alpha must be in (0, 0.5).")
   if (!(power > 0.5 && power < 1)) gsd_stop("schoenfeld_events: power must be in (0.5, 1).")
   if (!(hr < hr0)) gsd_stop("schoenfeld_events: hr must be below hr0 (superiority direction).")
-  ceiling((qnorm(1 - alpha) + qnorm(power))^2 / drift(hr, hr0, ratio)^2)
+  if (!is.finite(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
+  ceiling(gsDesign::nEvents(hr = hr, alpha = alpha, beta = 1 - power,
+                            ratio = ratio, sided = 1, hr0 = hr0))
 }
 
 # Group sequential inflation n.I[k]/n.fix for a sizing design that uses the
@@ -74,22 +77,6 @@ gs_inflation <- function(k, timing = NULL, alpha = 0.025, beta = 0.1,
   d$n.I[k] / d$n.fix
 }
 
-# P(event by follow-up f) under a piecewise exponential hazard with dropout as
-# a competing risk (dropouts are not events).
-.event_cdf <- function(f, lambda, S, eta) {
-  if (f <= 0) return(0)
-  breaks <- c(0, S, Inf)
-  p <- 0; surv <- 1
-  for (j in seq_along(lambda)) {
-    lo <- breaks[j]; hi <- min(f, breaks[j + 1])
-    if (lo >= f) break
-    h <- lambda[j] + eta
-    p <- p + surv * lambda[j] / h * (1 - exp(-h * (hi - lo)))
-    surv <- surv * exp(-h * (hi - lo))
-  }
-  p
-}
-
 .check_hazards <- function(lambdaC, S, gamma, R, eta) {
   if (length(gamma) != length(R)) gsd_stop("gamma and R must have the same length.")
   if (any(!is.finite(R))) gsd_stop("R must be finite: fix N first (enrollment_for_N), then compute events.")
@@ -98,34 +85,26 @@ gs_inflation <- function(k, timing = NULL, alpha = 0.025, beta = 0.1,
     gsd_stop("piecewise lambdaC needs length(S) == length(lambdaC) - 1 breakpoints.")
 }
 
-# Expected events at calendar time T_cal (works during enrollment, unlike
-# nSurv()). prevalence scales enrollment for a nested subgroup.
+# The skill takes absolute hazard breakpoints. eEvents takes interval lengths.
+.event_counts <- function(T_cal, lambdaC, hr, eta, gamma, R, ratio, S, prevalence) {
+  .check_hazards(lambdaC, S, gamma, R, eta)
+  if (!is.finite(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
+  if (T_cal <= 0) return(c(events = 0, enrolled = 0))
+  durations <- if (length(S)) diff(c(0, S)) else NULL
+  if (any(!is.finite(durations)) || any(durations <= 0))
+    gsd_stop("Hazard breakpoints must be finite, positive and increasing.")
+  arm <- function(lambda, fraction) {
+    x <- gsDesign::eEvents(lambda = lambda, eta = eta, gamma = gamma * prevalence * fraction,
+                           R = R, S = durations, T = T_cal, minfup = 0)
+    c(events = sum(x$d), enrolled = sum(x$n))
+  }
+  arm(lambdaC, 1 / (1 + ratio)) + arm(lambdaC * hr, ratio / (1 + ratio))
+}
+
+# n_quad remains accepted for scripts written before analytical integration.
 expected_events <- function(T_cal, lambdaC, hr, eta, gamma, R, ratio = 1,
                             S = NULL, prevalence = 1, n_quad = 200) {
-  .check_hazards(lambdaC, S, gamma, R, eta)
-  starts <- c(0, cumsum(R)[-length(R)]); ends <- cumsum(R)
-  pe <- ratio / (1 + ratio); pc <- 1 / (1 + ratio)
-  total <- 0
-  for (i in seq_along(gamma)) {
-    s0 <- starts[i]; s1 <- min(ends[i], T_cal)
-    if (s0 >= T_cal) next
-    rate <- gamma[i] * prevalence
-    if (length(lambdaC) == 1) {        # closed form
-      for (arm in list(c(lambdaC, pc), c(lambdaC * hr, pe))) {
-        lam <- arm[1]; h <- lam + eta
-        int <- (s1 - s0) - (exp(-h * (T_cal - s1)) - exp(-h * (T_cal - s0))) / h
-        total <- total + rate * arm[2] * lam / h * int
-      }
-    } else {                           # midpoint quadrature, exact per piece
-      dt <- (s1 - s0) / n_quad
-      for (q in seq_len(n_quad)) {
-        f <- T_cal - (s0 + (q - 0.5) * dt)
-        total <- total + rate * dt *
-          (pc * .event_cdf(f, lambdaC, S, eta) + pe * .event_cdf(f, lambdaC * hr, S, eta))
-      }
-    }
-  }
-  total
+  .event_counts(T_cal, lambdaC, hr, eta, gamma, R, ratio, S, prevalence)[["events"]]
 }
 
 # Run-time triggers: expected events (ceiling) at each planned calendar time.
@@ -135,9 +114,9 @@ events_at <- function(times, lambdaC, hr, eta, gamma, R, ratio = 1, S = NULL, pr
   ceiling(vapply(times, expected_events, numeric(1), lambdaC = lambdaC, hr = hr, eta = eta,
                  gamma = gamma, R = R, ratio = ratio, S = S, prevalence = prevalence))
 
-# Asymptotic maximum events from the enrolled patients (infinite follow-up).
+# Retain the long-horizon estimate for existing scripts.
 max_events <- function(lambdaC, hr, eta, gamma, R, ratio = 1, S = NULL, prevalence = 1)
-  expected_events(sum(R) + 1e4, lambdaC, hr, eta, gamma, R, ratio, S, prevalence, n_quad = 20)
+  expected_events(sum(R) + 1e4, lambdaC, hr, eta, gamma, R, ratio, S, prevalence)
 
 # Calendar time when target events accrue. Stops if N cannot supply them.
 find_event_time <- function(target, lambdaC, hr, eta, gamma, R, ratio = 1,
@@ -154,10 +133,9 @@ find_event_time <- function(target, lambdaC, hr, eta, gamma, R, ratio = 1,
 
 # Per-patient event probability at analysis_time (patients enrolled by then).
 event_prob <- function(analysis_time, lambdaC, hr, eta, gamma, R, ratio = 1, S = NULL) {
-  starts <- c(0, cumsum(R)[-length(R)])
-  enrolled <- sum(gamma * pmax(0, pmin(R, analysis_time - starts)))
-  if (enrolled == 0) return(0)
-  expected_events(analysis_time, lambdaC, hr, eta, gamma, R, ratio, S) / enrolled
+  counts <- .event_counts(analysis_time, lambdaC, hr, eta, gamma, R, ratio, S, 1)
+  if (counts[["enrolled"]] == 0) return(0)
+  counts[["events"]] / counts[["enrolled"]]
 }
 
 # N from required events in a nested population (do not use gsSurv/nSurv here:
@@ -245,39 +223,43 @@ gs_bounds <- function(events, alpha, hr, hr0 = 1, ratio = 1,
   if (test.type != 1) args <- c(args, list(beta = beta, sfl = sfl, sflpar = sflpar))
   d <- do.call(gsDesign, args)
   z <- d$upper$bound
-  lower <- if (test.type == 1) rep(-20, k) else d$lower$bound
-  p_h1 <- gsProbability(k = k, theta = th, n.I = events, a = lower, b = z)
-  p_nf <- gsProbability(k = k, theta = th, n.I = events, a = rep(-20, k), b = z)
-  spend <- if (is.null(sfupar)) sfu(alpha, events / events[k])$spend
-           else sfu(alpha, events / events[k], sfupar)$spend
+  if (d$k != k || !isTRUE(all.equal(as.numeric(d$n.I), as.numeric(events))))
+    gsd_stop("gs_bounds: gsDesign changed the requested analysis schedule.")
+  # Stored crossing probabilities are incremental and indexed by drift.
+  col <- match(th, d$theta)
+  if (is.na(col)) gsd_stop("gs_bounds: design does not contain the requested drift.")
+  cum_power <- cumsum(d$upper$prob[, col])
+  power_nf <- if (test.type == 1) cum_power[k] else {
+    total_power(gsProbability(k = k, theta = th, n.I = events, a = rep(-20, k), b = z), 1)
+  }
   list(k = k, events = events, z = z,
        z_lower = if (test.type == 1) rep(NA_real_, k) else d$lower$bound,
        p = pnorm(-z), hr = hr_at_bound(z, events, hr0, ratio),
        hr_lower = if (test.type == 1) rep(NA_real_, k) else hr_at_bound(d$lower$bound, events, hr0, ratio),
-       power = total_power(p_h1, 1), power_no_futility = total_power(p_nf, 1),
-       cum_alpha = spend,                               # nominal spend, not futility-adjusted
-       cum_power = cumsum(p_h1$upper$prob[, 1]), design = d)
+       power = cum_power[k], power_no_futility = power_nf,
+       cum_alpha = cumsum(d$upper$spend), cum_power = cum_power, design = d)
 }
 
-# HR boundaries for a gsSurv() design: parse gsBoundSummary (not a function
-# of Z and events alone for gsSurv objects).
+# Use fitted information and allocation before any reporting rounding.
 hr_bounds_gssurv <- function(x) {
-  tab <- as.data.frame(gsBoundSummary(x, deltaname = "HR", logdelta = TRUE, Nname = "Events"))
-  names(tab) <- trimws(names(tab))
-  rows <- grepl("HR at bound", tab$Value)
-  list(efficacy = as.numeric(as.character(tab$Efficacy[rows])),
-       futility = if ("Futility" %in% names(tab)) as.numeric(as.character(tab$Futility[rows])) else NULL)
+  convert <- function(z) {
+    value <- gsDesign::gsHR(z, seq_len(x$k), x, ratio = x$ratio)
+    value[!is.finite(z)] <- NA_real_  # No HR threshold at a skipped look.
+    value
+  }
+  list(efficacy = convert(x$upper$bound),
+       futility = if (x$test.type %in% c(3, 4)) convert(x$lower$bound) else NULL)
 }
 
 # A gsSurv() design in the same shape as gs_bounds() output.
 bounds_from_gssurv <- function(x) {
   hb <- hr_bounds_gssurv(x)
   fut <- x$test.type %in% c(3, 4)
-  list(k = x$k, events = ceiling(x$n.I), z = x$upper$bound,
+  list(k = x$k, events = ceiling(x$n.I), info_frac = x$timing, z = x$upper$bound,
        z_lower = if (fut) x$lower$bound else rep(NA_real_, x$k),
        p = pnorm(-x$upper$bound), hr = hb$efficacy,
        hr_lower = if (fut) hb$futility else rep(NA_real_, x$k),
-       power = total_power(x), cum_alpha = x$upper$sf(x$alpha, x$timing, x$upper$param)$spend,
+       power = total_power(x), cum_alpha = cumsum(x$upper$spend),
        cum_power = cumsum(x$upper$prob[, 2]), design = x)
 }
 
@@ -285,7 +267,7 @@ bounds_from_gssurv <- function(x) {
 # gs_bounds() / bounds_from_gssurv() result. prefix = "os", "pfs" or "dfs".
 report_fields <- function(prefix, b, alpha) {
   f <- list(z_upper = b$z, z_lower = b$z_lower, p_upper = b$p, hr_upper = b$hr,
-            hr_lower = b$hr_lower, info_frac = b$events / b$events[length(b$events)],
+            hr_lower = b$hr_lower, info_frac = if (is.null(b$info_frac)) b$events / tail(b$events, 1) else b$info_frac,
             cum_power = b$cum_power, cum_alpha = b$cum_alpha, power = b$power, alpha = alpha,
             events = b$events)
   f <- lapply(f, function(v) if (all(is.na(v))) NULL else v)

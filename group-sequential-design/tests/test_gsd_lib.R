@@ -123,6 +123,34 @@ stopifnot(!'pfs_z_lower' %in% names(report_fields("pfs", b1, alpha = .002)))
 near(total_power(data.frame(bound = c('upper', 'upper', 'lower'), probability = c(.4, .85, .01))), .85)
 fails(total_power(42), 'unsupported')
 
+# Check native calculations against independent formulas and integration.
+near(hr_at_bound(1.96, 400, hr0 = .5, ratio = 2), .5 * exp(-1.96 * 3 / sqrt(800)))
+near(schoenfeld_events(.025, .9, .75, ratio = 2),
+     ceiling((qnorm(.975) + qnorm(.9))^2 * 9 / (2 * log(.75)^2)))
+early <- old_prob(5, .04, .75, .001, c(15, 30), c(3, 21), 2)
+near(event_prob(5, .04, .75, .001, c(15, 30), c(3, 21), 2), early)
+near(expected_events(5, .04, .75, .001, c(15, 30), c(3, 21), 2, prevalence = .3),
+     105 * .3 * early)
+near(event_prob(0, .04, .75, .001, 30, 24), 0)
+lam <- c(.04, .1, .02)
+near(expected_events(29, lam, .75, .001, c(15, 30, 30), c(3, 3, 18), S = c(4, 12)),
+     675 * old_prob(29, lam, .75, .001, c(15, 30, 30), c(3, 3, 18), S = c(4, 12)), 1e-4)
+fails(expected_events(29, lam, .75, .001, 30, 24, S = c(4, 3)), 'increasing')
+
+for (type in c(1, 3, 4)) {
+  fit <- gs_bounds(c(250, 500), alpha = .025, hr = .75, ratio = 2, test.type = type, beta = .1)
+  cross <- gsProbability(k = 2, theta = drift(.75, ratio = 2), n.I = fit$events,
+                         a = if (type == 1) rep(-20, 2) else fit$z_lower, b = fit$z)
+  near(fit$cum_power, cumsum(cross$upper$prob))
+}
+custom <- gsSurv(k = 2, ratio = 2, timing = .6, usTime = c(.4, 1), sfu = sfLDOF, hr = .75)
+near(bounds_from_gssurv(custom)$cum_alpha, sfLDOF(custom$alpha, c(.4, 1))$spend)
+near(report_fields("os", bounds_from_gssurv(custom), custom$alpha)$os_info_frac, c(.6, 1))
+skips <- gsSurv(k = 3, ratio = 2, testUpper = c(FALSE, TRUE, TRUE), testLower = c(TRUE, FALSE, TRUE))
+hb <- hr_bounds_gssurv(skips)
+stopifnot(is.na(hb$efficacy[1]), is.na(hb$futility[2]))
+near(hb$efficacy[2:3], hr_at_bound(skips$upper$bound[2:3], skips$n.I[2:3], ratio = 2))
+
 # multiplicity validation
 a0 <- c(H1 = .005, H2 = 0, H3 = .02, H4 = 0)
 tm <- matrix(c(0, 0, 1, 0,  1, 0, 0, 0,  0, 0, 0, 1,  .5, .5, 0, 0), 4, byrow = TRUE,
