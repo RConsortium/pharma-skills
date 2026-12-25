@@ -43,13 +43,15 @@ def pct(x, dec=1):
     return f"{v:.{dec}f}%"
 
 def fmt(x, dec=3):
+    if x in (None, "Inf", "-Inf"):
+        return "Not tested"
     return f"{x:.{dec}f}"
 
 def fmt_mo(x):
     return f"{x:.1f}"
 
 def fmt_hr(x):
-    return f"{x:.3f}"
+    return fmt(x, 3)
 
 def classify_ia_stringency(hr_at_bound, cum_power_at_ia):
     """Classify IA boundary stringency from design values."""
@@ -315,6 +317,8 @@ def build_boundary_table(doc, label, alpha_val, z_upper, z_lower, hr_upper, hr_l
         n_val = n_at[i] if isinstance(n_at, list) and i < len(n_at) else str(total_N)
         zu = fmt(z_upper[i], 4) if isinstance(z_upper, list) and i < len(z_upper) else ""
         pu = fmt(p_upper[i], 4) if isinstance(p_upper, list) and i < len(p_upper) else ""
+        if zu == "Not tested":
+            pu = zu
         hru = fmt_hr(hr_upper[i]) if isinstance(hr_upper, list) and i < len(hr_upper) else ""
         cp = pct(cum_power[i]) if isinstance(cum_power, list) and i < len(cum_power) else ""
         ca = fmt(cum_alpha[i], 4) if isinstance(cum_alpha, list) and i < len(cum_alpha) else ""
@@ -504,6 +508,8 @@ os_hr_upper = j("os_hr_upper", j("os_hr_eff", []))
 os_cum_power = j("os_cum_cross_h1", j("os_cum_power", []))
 if isinstance(os_hr_upper, list) and isinstance(os_cum_power, list):
     for i in range(len(os_hr_upper) - 1):  # Skip FA
+        if os_hr_upper[i] is None:
+            continue
         sev = classify_ia_stringency(os_hr_upper[i], os_cum_power[i])
         if sev == "stringent":
             limitations.append(f"IA{i+1} efficacy boundary is stringent "
@@ -548,7 +554,10 @@ for imp in improvements:
     add_para(doc, f"  \u2022  {imp}")
 
 if not improvements:
-    add_para(doc, "No immediate improvements identified. The design meets all targets.")
+    if os_power and os_power < power_target:
+        add_para(doc, f"OS power is {os_power:.2f}%, below the {power_target:g}% target.")
+    else:
+        add_para(doc, "No additional changes suggested by the automated checks.")
 
 doc.add_paragraph()
 

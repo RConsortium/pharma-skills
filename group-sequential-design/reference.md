@@ -119,8 +119,8 @@ place labels 30% or 70% of the way along the arrows to avoid overlaps.
 | Boundaries at known events | `gs_bounds()` | Any k, NI, futility |
 | Subgroup events and N | `schoenfeld_events()` + `gs_inflation()` + `n_from_events()` | `gsSurv`/`nSurv` size the subgroup as the whole trial (up to 1/prevalence too large) |
 | Piecewise control hazard with a constant HR | `schoenfeld_events()` | Lachin-Foulkes in `nSurv` can badly overestimate events (782 vs 477) |
-| Events at any calendar time | `expected_events()` / `events_at()` | `nSurv` fails during enrollment |
-| HR bounds of a `gsSurv` design | `hr_bounds_gssurv()` | For `gsSurv` the HR bound is not a function of Z and events alone |
+| Events at any calendar time | `expected_events()` / `events_at()` | Uses `eEvents()` per arm, including during enrollment. Supply absolute hazard breakpoints in `S` |
+| HR bounds of a `gsSurv` design | `hr_bounds_gssurv()` | Uses `gsHR()` with fitted information and allocation before rounding |
 
 ## 4. IA Timing: Design-Time Driver vs Run-Time Trigger
 
