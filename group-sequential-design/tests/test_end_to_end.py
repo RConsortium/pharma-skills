@@ -132,6 +132,14 @@ for args in ('"PFS", c(234,334), 24, 20, log(2)/7.5, .70, .01',
     assert "check_deliverables: PASS" in run(finish)
     document = standard / "gsd_report.docx"
     doc = Document(document)
+    prose = "\n".join(p.text for p in doc.paragraphs)
+    results = json.loads((standard / "gsd_results.json").read_text(encoding="utf-8"))
+    prefix = results["endpoints"].lower() + "_"
+    share = results[prefix + "cum_alpha"][0] / results["spec"]["alpha"]
+    assert f"{share:.1%} of the one-sided alpha budget" in prose
+    assert f"{results[prefix + 'cum_power'][0]:.1%}" in prose
+    assert ("may continue despite a futility signal" in prose) == ("futility=" in args)
+    assert prose.count("percentage points") == 1
     doc.tables[1].cell(1, 1).text = "999"
     doc.save(document)
     assert "Word tables differ" in run(standard_gate, expect=1)

@@ -92,6 +92,24 @@ def render(out):
         for values in rows:
             for cell, value in zip(table.add_row().cells, values):
                 cell.text = value
+    doc.add_heading("Design assessment", 2)
+    key = r["endpoints"].lower() + "_"
+    share = r[key + "cum_alpha"][0] / s["alpha"]
+    benefit = r[key + "cum_power"][0]
+    purpose = ""
+    if "Fleming" in r["spending"]:
+        purpose = "Conservative early spending preserves alpha for later looks but requires stronger early evidence. "
+    elif "Pocock" in r["spending"]:
+        purpose = "Front-loaded spending favors early efficacy decisions but tightens the final test. "
+    doc.add_paragraph(
+        f"{purpose}The first look spends {share:.1%} of the one-sided alpha budget. "
+        f"At HR {s['hr']:g}, the chance of stopping for efficacy then is {benefit:.1%}, "
+        f"potentially saving {s['times'][-1] - s['times'][0]:.1f} projected months. "
+        f"The final nominal p cutoff is {r[key + 'p_upper'][-1]:.5f}."
+    )
+    if r["futility"] is not None:
+        doc.add_paragraph("The committee may continue despite a futility signal. "
+                          "Doing so can preserve a chance of benefit but prolong an ineffective trial.")
     doc.add_heading("Interpretation", 2)
     doc.add_paragraph("Event counts trigger the analyses. Calendar projections assume exponential "
                       "survival, independent dropout and the planned enrollment rates. Slower accrual "
