@@ -6,6 +6,7 @@
 Uses Rscript from $RSCRIPT or PATH. Simulations use a small override so the
 test runs in about a minute; the gate logic is identical.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -63,6 +64,17 @@ gate = [sys.executable, str(skill / "scripts" / "check_deliverables.py"), str(ou
 print(run(gate, expect=1))                # docx missing -> gate must fail
 run([sys.executable, "gsd_report.py", str(out)])
 print(run(gate))                          # complete -> gate must pass
+
+# A direct JSON edit must not bypass the R writer's checks.
+results = out / "gsd_results.json"
+original = results.read_bytes()
+for edit in ({"total_N": None}, {"timing_checks": {}},
+             {"timing_checks": {"all_constraints_met": False, "user_accepted": "false"}}):
+    payload = json.loads(original)
+    payload.update(edit)
+    results.write_text(json.dumps(payload), encoding="utf-8")
+    run(gate, expect=1)
+results.write_bytes(original)
 
 # the gate catches a hardcoded design value
 with open(out / "gsd_report.py", "a", encoding="utf-8") as f:

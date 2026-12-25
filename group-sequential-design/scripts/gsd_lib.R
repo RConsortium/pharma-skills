@@ -60,7 +60,7 @@ schoenfeld_events <- function(alpha, power, hr, hr0 = 1, ratio = 1) {
   if (!(alpha > 0 && alpha < 0.5)) gsd_stop("schoenfeld_events: alpha must be in (0, 0.5).")
   if (!(power > 0.5 && power < 1)) gsd_stop("schoenfeld_events: power must be in (0.5, 1).")
   if (!(hr < hr0)) gsd_stop("schoenfeld_events: hr must be below hr0 (superiority direction).")
-  if (!is.finite(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
+  if (!.finite_scalar(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
   ceiling(gsDesign::nEvents(hr = hr, alpha = alpha, beta = 1 - power,
                             ratio = ratio, sided = 1, hr0 = hr0))
 }
@@ -77,22 +77,36 @@ gs_inflation <- function(k, timing = NULL, alpha = 0.025, beta = 0.1,
   d$n.I[k] / d$n.fix
 }
 
+.finite_scalar <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
+
+.check_prevalence <- function(p) {
+  if (!.finite_scalar(p) || p <= 0 || p > 1) gsd_stop("prevalence must be in (0, 1].")
+}
+
 .check_hazards <- function(lambdaC, S, gamma, R, eta) {
   if (length(gamma) != length(R)) gsd_stop("gamma and R must have the same length.")
-  if (any(!is.finite(R))) gsd_stop("R must be finite: fix N first (enrollment_for_N), then compute events.")
-  if (eta < 0) gsd_stop("eta is a monthly hazard >= 0; use dropout_hazard(annual_rate).")
-  if (length(lambdaC) > 1 && length(S) != length(lambdaC) - 1)
+  if (!is.numeric(lambdaC) || !length(lambdaC) || any(!is.finite(lambdaC)) || any(lambdaC < 0))
+    gsd_stop("lambdaC must contain finite nonnegative hazards.")
+  if (!is.numeric(gamma) || !length(gamma) || any(!is.finite(gamma)) || any(gamma < 0))
+    gsd_stop("gamma must contain finite nonnegative enrollment rates.")
+  if (!is.numeric(R) || any(!is.finite(R)) || any(R < 0) || sum(R) <= 0)
+    gsd_stop("R must be finite and nonnegative with positive duration: fix N first (enrollment_for_N), then compute events.")
+  if (!.finite_scalar(eta) || eta < 0) gsd_stop("eta is a monthly hazard >= 0; use dropout_hazard(annual_rate).")
+  if (length(S) != length(lambdaC) - 1 || (length(S) && !is.numeric(S)))
     gsd_stop("piecewise lambdaC needs length(S) == length(lambdaC) - 1 breakpoints.")
 }
 
 # The skill takes absolute hazard breakpoints. eEvents takes interval lengths.
 .event_counts <- function(T_cal, lambdaC, hr, eta, gamma, R, ratio, S, prevalence) {
   .check_hazards(lambdaC, S, gamma, R, eta)
-  if (!is.finite(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
-  if (T_cal <= 0) return(c(events = 0, enrolled = 0))
+  if (!.finite_scalar(ratio) || ratio <= 0) gsd_stop("ratio must be positive and finite.")
+  if (!.finite_scalar(hr) || hr <= 0) gsd_stop("hr must be a positive finite scalar.")
+  .check_prevalence(prevalence)
+  if (!.finite_scalar(T_cal) || T_cal < 0) gsd_stop("Calendar time must be finite and nonnegative.")
   durations <- if (length(S)) diff(c(0, S)) else NULL
   if (any(!is.finite(durations)) || any(durations <= 0))
     gsd_stop("Hazard breakpoints must be finite, positive and increasing.")
+  if (T_cal == 0) return(c(events = 0, enrolled = 0))
   arm <- function(lambda, fraction) {
     x <- gsDesign::eEvents(lambda = lambda, eta = eta, gamma = gamma * prevalence * fraction,
                            R = R, S = durations, T = T_cal, minfup = 0)
@@ -121,14 +135,35 @@ max_events <- function(lambdaC, hr, eta, gamma, R, ratio = 1, S = NULL, prevalen
 # Calendar time when target events accrue. Stops if N cannot supply them.
 find_event_time <- function(target, lambdaC, hr, eta, gamma, R, ratio = 1,
                             S = NULL, prevalence = 1, horizon = 240) {
+  if (!is.numeric(target) || length(target) != 1 || !is.finite(target) || target <= 0)
+    gsd_stop("find_event_time: target must be a positive finite event count.")
+  if (!is.numeric(horizon) || length(horizon) != 1 || !is.finite(horizon) || horizon < 0)
+    gsd_stop("find_event_time: horizon must be finite and nonnegative.")
   ev <- function(t) expected_events(t, lambdaC, hr, eta, gamma, R, ratio, S, prevalence)
-  cap <- ev(sum(R) + horizon)
-  if (target > 0.95 * cap)
-    gsd_stop(sprintf(paste0("find_event_time: %d events requested but %s patients ",
-      "yield at most ~%.0f within %d months of enrollment end. Increase N, extend ",
-      "follow-up, or lower the event target."), ceiling(target),
+  end <- sum(R) + horizon
+  cap <- ev(end)
+  tol <- 32 * .Machine$double.eps * max(target, cap)
+  if (target > cap + tol)
+    gsd_stop(sprintf(paste0("find_event_time: %g events requested but %s patients ",
+      "yield at most ~%.8g within %g months of enrollment end. Increase N, extend ",
+      "follow-up, or lower the event target."), target,
       format(round(sum(gamma * R) * prevalence)), cap, horizon))
-  uniroot(function(t) ev(t) - target, c(1e-6, sum(R) + horizon), tol = 1e-4)$root
+  # Finite hazards leave positive survival at every finite date, even when
+  # floating point arithmetic rounds the event expectation up to enrollment.
+  if (target >= sum(gamma * R) * prevalence)
+    gsd_stop("A finite analysis time requires fewer expected events than enrolled patients.")
+  if (any(lambdaC == 0) || abs(target - cap) <= tol) {
+    # A flat event curve can have many roots. Locate the first crossing.
+    lo <- 0
+    hi <- end
+    while (hi - lo > 1e-5) {
+      mid <- lo + (hi - lo) / 2
+      if (mid == lo || mid == hi) break
+      if (ev(mid) >= target - tol) hi <- mid else lo <- mid
+    }
+    return(hi)
+  }
+  uniroot(function(t) ev(t) - target, c(0, end), tol = 1e-4, check.conv = TRUE)$root
 }
 
 # Per-patient event probability at analysis_time (patients enrolled by then).
@@ -143,6 +178,9 @@ event_prob <- function(analysis_time, lambdaC, hr, eta, gamma, R, ratio = 1, S =
 n_from_events <- function(events, analysis_time, lambdaC, hr, eta, gamma, R,
                           prevalence = 1, ratio = 1, S = NULL) {
   p <- event_prob(analysis_time, lambdaC, hr, eta, gamma, R, ratio, S)
+  .check_prevalence(prevalence)
+  if (!.finite_scalar(events) || events <= 0) gsd_stop("events must be positive and finite.")
+  if (!is.finite(p) || p <= 0) gsd_stop("A positive event probability is required for sizing.")
   N_sub <- ceiling(events / p)
   list(event_prob = p, N_sub = N_sub, N_total = ceiling(N_sub / prevalence))
 }
@@ -164,6 +202,8 @@ estimate_min_N <- function(hypotheses, ratio = 1, median_followup) {
 min_if_past_enrollment <- function(lambdaC, hr, eta, gamma, R, ratio = 1,
                                    total_events_at_ref, S = NULL) {
   e <- expected_events(sum(R), lambdaC, hr, eta, gamma, R, ratio, S)
+  if (!.finite_scalar(total_events_at_ref) || total_events_at_ref <= 0)
+    gsd_stop("total_events_at_ref must be positive and finite.")
   min(ceiling(e) / total_events_at_ref, 1)
 }
 
@@ -285,8 +325,16 @@ report_fields <- function(prefix, b, alpha) {
 validate_multiplicity <- function(alpha_initial, tm, total_alpha = 0.025,
                                   gate_prereqs = NULL) {
   h <- names(alpha_initial)
-  if (is.null(h)) gsd_stop("validate_multiplicity: alpha_initial must be a named vector.")
-  if (is.null(rownames(tm))) rownames(tm) <- colnames(tm) <- h
+  if (!is.numeric(alpha_initial) || !length(h) || anyNA(h) || any(!nzchar(h)) || anyDuplicated(h))
+    gsd_stop("alpha_initial must be a numeric vector with unique hypothesis names.")
+  if (any(!is.finite(alpha_initial)) || any(alpha_initial < 0))
+    gsd_stop("Initial alpha allocations must be finite and nonnegative.")
+  if (!is.numeric(total_alpha) || length(total_alpha) != 1 || !is.finite(total_alpha) ||
+      total_alpha <= 0 || total_alpha >= 1)
+    gsd_stop("total_alpha must be strictly between 0 and 1.")
+  if (!is.matrix(tm) || !is.numeric(tm) || any(dim(tm) != length(h)) || any(!is.finite(tm)))
+    gsd_stop("Transition matrix must have finite weights and one row and column per hypothesis.")
+  if (is.null(dimnames(tm))) dimnames(tm) <- list(h, h)
   if (!identical(rownames(tm), h) || !identical(colnames(tm), h))
     gsd_stop("validate_multiplicity: tm dimnames must match names(alpha_initial).")
   if (abs(sum(alpha_initial) - total_alpha) > 1e-10)
@@ -329,13 +377,28 @@ plot_multiplicity <- function(alpha_initial, tm, path, hyp_names = names(alpha_i
 
 # ---- Timing ------------------------------------------------------------------
 
+.check_dates <- function(times, enroll_end, min_followup, min_gap) {
+  if (!is.numeric(times) || !length(times) || any(!is.finite(times)) ||
+      any(times <= 0) || any(diff(times) <= 0))
+    gsd_stop("Analysis times must be finite, positive and strictly increasing.")
+  for (v in list(enroll_end, min_followup, min_gap)) {
+    if (!is.null(v) && (!is.numeric(v) || length(v) != 1 || !is.finite(v) || v < 0))
+      gsd_stop("Enrollment end, minimum follow-up and gap must be finite and nonnegative.")
+  }
+  if (is.null(enroll_end)) gsd_stop("Enrollment end is required.")
+}
+
 # Planned calendar time of each analysis = latest of its constraints.
 # event_times: time each analysis' trigger reaches its event target.
 # power_times: optional time a non-triggering endpoint reaches its power target.
 resolve_analysis_times <- function(event_times, enroll_end, min_followup, min_gap,
                                    power_times = NULL) {
+  .check_dates(event_times, enroll_end, min_followup, min_gap)
   k <- length(event_times)
   if (is.null(power_times)) power_times <- rep(NA_real_, k)
+  if (length(power_times) != k || any(is.nan(power_times)) ||
+      any(!is.na(power_times) & (!is.finite(power_times) | power_times < 0)))
+    gsd_stop("Supply one nonnegative finite power time or NA per analysis.")
   out <- data.frame(analysis = seq_len(k), event_time = event_times,
                     time = NA_real_, binding = NA_character_)
   prev <- -Inf
@@ -348,6 +411,7 @@ resolve_analysis_times <- function(event_times, enroll_end, min_followup, min_ga
     out$binding[i] <- names(cands)[which.max(cands)]
     prev <- out$time[i]
   }
+  .check_dates(out$time, enroll_end, min_followup, min_gap)
   out
 }
 
@@ -356,6 +420,7 @@ resolve_analysis_times <- function(event_times, enroll_end, min_followup, min_ga
 # (post_design.md) before verification.
 check_timing <- function(times, enroll_end, min_followup = NULL, min_gap = NULL,
                          labels = NULL, late_ia_gap = 9) {
+  .check_dates(times, enroll_end, min_followup, min_gap)
   k <- length(times)
   if (is.null(labels)) labels <- c(if (k > 1) paste0("IA", seq_len(k - 1)), "FA")
   pairs <- if (k > 1) lapply(2:k, function(i) {
@@ -537,6 +602,9 @@ write_results <- function(results, out_dir) {
   if (length(nulls))
     gsd_stop("write_results: required keys are null: ", paste(nulls, collapse = ", "),
              ". Use 0 for min_followup/min_gap when the design has no interim.")
+  if (!is.list(results$timing_checks) || !is.logical(results$timing_checks$all_constraints_met) ||
+      length(results$timing_checks$all_constraints_met) != 1 || is.na(results$timing_checks$all_constraints_met))
+    gsd_stop("timing_checks must include a logical all_constraints_met flag.")
   results <- lapply(results, function(v) if (is.null(v)) NA else v)
   jsonlite::write_json(results, file.path(out_dir, "gsd_results.json"),
                        pretty = TRUE, auto_unbox = TRUE, digits = NA, null = "null", na = "null")
@@ -547,7 +615,9 @@ write_results <- function(results, out_dir) {
 update_results <- function(out_dir, ...) {
   p <- file.path(out_dir, "gsd_results.json")
   r <- jsonlite::read_json(p)
-  r[names(list(...))] <- list(...)
-  jsonlite::write_json(r, p, pretty = TRUE, auto_unbox = TRUE, digits = NA, null = "null", na = "null")
-  invisible(p)
+  edits <- list(...)
+  if (length(edits) && (is.null(names(edits)) || any(!nzchar(names(edits))) || anyDuplicated(names(edits))))
+    gsd_stop("update_results: supply uniquely named edits.")
+  r[names(edits)] <- edits
+  write_results(r, out_dir)
 }

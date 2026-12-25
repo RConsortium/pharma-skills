@@ -69,6 +69,29 @@ t_ev <- do.call(find_event_time, c(list(target = 400), args))
 near(do.call(expected_events, c(list(T_cal = t_ev), args)), 400, 0.05)
 fails(do.call(find_event_time, c(list(target = 700), args)), 'yield at most')
 
+# A small remaining event margin is not proof of infeasibility.
+# For uniform enrollment integrate the competing-risk CDF over entry times.
+project <- function(t) {
+  arm <- function(h) integrate(function(u) -expm1(-(h + .001) * (t - u)) *
+    h / (h + .001), 0, 23)$value
+  12.5 * (arm(.05) + arm(.05 * .75))
+}
+near(project(find_event_time(539, .05, .75, .001, 25, 23)), 539, 1e-4)
+fails(find_event_time(539, .05, .75, .001, 25, 23, horizon = 60), 'yield at most')
+near(find_event_time(expected_events(23, .05, .75, .001, 25, 23),
+                     .05, .75, .001, 25, 23, horizon = 0), 23)
+fails(find_event_time(NA_real_, .05, .75, .001, 25, 23), 'positive finite')
+fails(find_event_time(100, .05, .75, .001, 25, 23, horizon = -1), 'horizon')
+
+# The last patient has 12 months of follow-up at month 36. No events occur later.
+plateau <- expected_events(264, c(.08, 0), .7, 0, 25, 24, S = 12)
+near(find_event_time(plateau, c(.08, 0), .7, 0, 25, 24, S = 12), 36, 1e-4)
+fails(find_event_time(500, log(2), .75, 0, 25, 20), 'fewer expected events')
+fails(expected_events(30, Inf, .75, 0, 25, 23), 'hazards')
+fails(expected_events(30, .04, c(.7, .8), 0, 25, 23), 'scalar')
+fails(expected_events(30, .04, .75, 0, 25, 23, prevalence = -1), 'prevalence')
+fails(n_from_events(100, 0, .04, .75, 0, 25, 23), 'positive event probability')
+
 # event probability == old scripts/compute_event_prob.R (constant and piecewise)
 old_prob <- function(analysis_time, lambdaC, hr, eta, gamma_vec, R_vec, ratio = 1, S = NULL, n_quad = 2000) {
   cdf <- function(t, lam, S) { b <- if (is.null(S) || length(lam) == 1) c(0, Inf) else c(0, S, Inf)
@@ -162,12 +185,25 @@ fails(validate_multiplicity(a0, bad, .025, gates), 'Rule 3')
 fails(validate_multiplicity(c(H1 = .005, H2 = .015), matrix(c(0, 1, 1, 0), 2), .025), 'sums to')
 fails(validate_multiplicity(a0, tm * 2, .025), 'sum to <= 1')
 
+for (v in c(-.005, NA_real_, Inf))
+  fails(validate_multiplicity(c(A = v, B = .025 - v), matrix(0, 2, 2)), 'finite and nonnegative')
+fails(validate_multiplicity(c(A = .025, A = 0), matrix(0, 2, 2)), 'unique')
+fails(validate_multiplicity(a0, tm * Inf), 'finite weights')
+stopifnot(validate_multiplicity(c(A = .025, B = 0), matrix(c(0, 0, 1, 0), 2)))
+
 # timing: latest constraint wins and is named
 rt <- resolve_analysis_times(c(30, 40), enroll_end = 28, min_followup = 6, min_gap = 12)
 near(rt$time, c(34, 46)); stopifnot(identical(rt$binding, c('min follow-up', 'min gap')))
 tc <- check_timing(c(25, 29), enroll_end = 27, min_followup = 3, min_gap = 6)
 stopifnot(!tc$all_constraints_met, tc$ia_during_enrollment, !tc$min_followup_met, tc$violations_flagged)
 stopifnot(check_timing(c(40, 52), 30, 3, 6)$late_first_ia)
+
+for (dates in list(c(35, 30), c(30, 30), c(30, NA), c(30, Inf), numeric()))
+  fails(check_timing(dates, 24), 'strictly increasing')
+fails(resolve_analysis_times(c(30, 35), 28, 8, NULL), 'strictly increasing')
+fails(check_timing(c(30, 35), 24, min_gap = -1), 'nonnegative')
+stopifnot(check_timing(35, 24)$all_constraints_met)
+stopifnot(!check_timing(c(30, 35), 24, min_gap = 6)$all_constraints_met)
 
 # run-stage recalculation reproduces the analysis_time.md anchors
 ia <- lock_boundaries(c(250, 500), 290)
@@ -182,6 +218,21 @@ fails(lock_boundaries(c(250, 500), 290, binding_futility = TRUE), 'binding futil
 
 # results: required keys are enforced
 fails(write_results(list(disease_setting = 'x'), tempdir()), 'missing required keys')
+
+out <- tempfile()
+dir.create(out)
+results <- list(disease_setting = 'test', endpoints = 'OS', total_N = 575,
+                min_followup = 0, min_gap = 0, feasible_range = NULL,
+                power_target = .9, n_sim = 1000, timing_checks = check_timing(35, 24))
+path <- write_results(results, out)
+before <- readLines(path)
+fails(update_results(out, total_N = NULL), 'required keys are null')
+fails(update_results(out, total_N = NA_real_), 'required keys are null')
+fails(update_results(out, timing_checks = list(all_constraints_met = 'true')), 'logical')
+stopifnot(identical(before, readLines(path)))
+update_results(out, total_N = 576)
+saved <- jsonlite::read_json(path)
+stopifnot(saved$total_N == 576, 'feasible_range' %in% names(saved), is.null(saved$feasible_range))
 
 # verification: futility rule and tolerances (small run)
 options(gsd.n_sim_override = 400)

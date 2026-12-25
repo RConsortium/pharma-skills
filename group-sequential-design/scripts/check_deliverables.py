@@ -67,6 +67,9 @@ def check_design(out: Path):
     miss = [k for k in REQUIRED_KEYS if k not in r]
     if miss:
         fails.append(f"gsd_results.json lacks {', '.join(miss)}: write it with write_results() from gsd_lib.R")
+    nulls = [k for k in REQUIRED_KEYS if k != "feasible_range" and k in r and r[k] is None]
+    if nulls:
+        fails.append(f"gsd_results.json has null required keys: {', '.join(nulls)}")
     design_src = (out / "gsd_design.R").read_text(encoding="utf-8", errors="replace")
     if "gsd_lib.R" not in design_src:
         fails.append("gsd_design.R does not source scripts/gsd_lib.R: use the library, do not re-implement it")
@@ -82,7 +85,9 @@ def check_design(out: Path):
         fails.append(f"n_sim is {r.get('n_sim')} but verification ran {v.get('n_sim')}: "
                      "update_results(out_dir, verification = ver, n_sim = ver$n_sim)")
     tc = r.get("timing_checks") or {}
-    if tc and not tc.get("all_constraints_met", True) and not tc.get("user_accepted", False):
+    if not isinstance(tc, dict) or not isinstance(tc.get("all_constraints_met"), bool):
+        fails.append("timing_checks must include a boolean all_constraints_met flag")
+    elif not tc["all_constraints_met"] and tc.get("user_accepted") is not True:
         fails.append("timing_checks show a violated constraint and no user_accepted = true: present the "
                      "options in post_design.md and record the user's decision")
     hyps = r.get("hypotheses")
