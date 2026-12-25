@@ -25,6 +25,11 @@ judgment calls.
 | Recipes | `examples.md` | One runnable recipe per design pattern. Read only the section you need. |
 | Judgment | `reference.md`, `post_design.md`, `analysis_time.md` | Strategy choices, options to present to the user, and the lock procedure. |
 
+Source `scripts/gsd_lib.R` once. It loads helpers on demand. For signatures use
+`args(helper_name)` in R. For implementation details read only the relevant
+file in `scripts/modules/` (events, boundaries, timing, multiplicity, lock,
+verification or results).
+
 If a library call stops, do what its message says. Do not copy the function into
 the script, edit around it, or ask the user to accept a rule violation. The
 exception is a timing constraint, where the user decides (step 7).

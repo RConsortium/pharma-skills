@@ -249,6 +249,29 @@ stopifnot(is.null(jsonlite::read_json(path)$verification))
 saved <- jsonlite::read_json(path)
 stopifnot(saved$total_N == 576, 'feasible_range' %in% names(saved), is.null(saved$feasible_range))
 
+# A boundary calculation needs no unrelated files. The second call uses
+# another function from the same module after its source has gone away.
+local({
+  folder <- tempfile()
+  dir.create(file.path(folder, "modules"), recursive = TRUE)
+  loader <- file.path(folder, "gsd_lib.R")
+  module <- file.path(folder, "modules", "boundaries.R")
+  stopifnot(file.copy(file.path(skill, "scripts", "gsd_lib.R"), loader))
+  e <- new.env(parent = globalenv())
+  source(loader, local = e)
+  stopifnot(file.copy(file.path(skill, "scripts", "modules", "boundaries.R"), module))
+  fit <- e$gs_bounds(c(324, 432, 540), alpha = .025, hr = .75)
+  near(fit$z, b$z)
+  stopifnot(file.remove(module), is.function(e$report_fields))
+  # Every module symbol must be exposed by the loader.
+  for (file in list.files(file.path(skill, "scripts", "modules"), full.names = TRUE)) {
+    exports <- new.env()
+    source(file, local = exports, encoding = "UTF-8")
+    for (key in ls(exports, all.names = TRUE))
+      stopifnot(exists(key, globalenv(), inherits = FALSE))
+  }
+})
+
 # verification: futility rule and tolerances (small run)
 options(gsd.n_sim_override = 400)
 x <- gs_bounds(c(260, 520), alpha = .025, hr = .75, test.type = 4, beta = .1)
