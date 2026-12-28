@@ -17,6 +17,14 @@ validate_config <- function(sim) {
   .assert(is.character(sim$prefix) && length(sim$prefix) == 1L && nzchar(sim$prefix), "prefix must be a non-empty string")
   .assert(is.list(sim$sched) && length(sim$sched) >= 1L, "sched must be a non-empty list of visits")
   .assert(is.numeric(sim$admin_censor_day) && length(sim$admin_censor_day) == 1L && sim$admin_censor_day > 0, "admin_censor_day must be > 0")
+  if (!is.null(sim$enrollment_window)) {
+    .assert(is.numeric(sim$enrollment_window) && length(sim$enrollment_window) == 1L && !is.na(sim$enrollment_window) && sim$enrollment_window >= 0, "enrollment_window must be >= 0")
+    .assert(sim$enrollment_window < sim$admin_censor_day, "enrollment_window must be < admin_censor_day")
+  }
+  if (!is.null(sim$enrollment_pattern)) {
+    .assert(is.character(sim$enrollment_pattern) && length(sim$enrollment_pattern) == 1L && sim$enrollment_pattern %in% c("uniform", "piecewise"),
+            "enrollment_pattern must be 'uniform' or 'piecewise'")
+  }
   .assert(is.list(sim$emitters) && length(sim$emitters) >= 1L && !is.null(names(sim$emitters)), "emitters must be a non-empty named list")
   .assert(is.numeric(sim$default_n) && length(sim$default_n) == 1L && sim$default_n >= 1, "default_n must be >= 1")
   invisible(sim)

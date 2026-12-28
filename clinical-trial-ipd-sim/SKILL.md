@@ -136,10 +136,11 @@ non-reference arm.
 Implement the trial as a `TrialSim` R6 subclass (mirror `examples/autoimmune/rave/rave.R`): set the
 config (`prefix`, `nct`, `sched`, `admin_censor_day`, `emitters`, `default_n`, `default_seed`) and the
 three hooks — `make_baseline(subj)`, `simulate_trajectory(patient, jit)`, `derive_endpoints(patient)`.
-The base class supplies the per-patient loop, the CSV writer, the independent date-jitter substream
-(`new_substream`, so the #182/#183 date fixes never shift the main draw order), and `reconcile_ae_ds`
-(#184). Draw from the main stream via the `np_*` wrappers in `R/rng.R`; endpoints are read off the
-trajectory. Run it:
+The base class supplies the per-patient loop, the CSV writer, the independent realism/jitter
+substream (`new_substream`, so the #179/#180/#182/#183 helpers — `sample_aerel`,
+`stagger_admin_censor`, `between`, `clamp_actual_day` — never shift the main draw order), and
+`reconcile_ae_ds` (#184). Draw from the main stream via the `np_*` wrappers in `R/rng.R`;
+endpoints are read off the trajectory. Run it:
 
 ```r
 Rscript examples/<area>/<trial>/run_<trial>.R [N] [SEED] [OUT_DIR]
@@ -159,7 +160,8 @@ still simulated and still must pass every gate). Tune structural-equation **para
 structure** — see the invariants in [calibration.md](calibration.md). Each iteration: simulate →
 `measure_marginals()` → run the two gate families and **assert them fail-closed**:
 - **(a) machine realism/date gates** (visit-date variance #183, AE-onset dispersion #182,
-  continuous-time discontinuation #183, AE↔DS traceability #184), and
+  continuous-time discontinuation #183, AE↔DS traceability #184, first-dose guarantee #181,
+  blinded `AEREL` realism #179, and censoring dispersion #180 for calendar-cutoff TTE trials), and
 - **(b) per-trial causal-structure gates** (the trial's `run_dag_gates` — AE↔lab linkage,
   arm→mediator direction, endpoint=trajectory, stratifier sign, frailty-cluster correlation), and
 - **(c) logical-consistency gate** (`g_logical_consistency`) — the trial's `applicability_rules()` +

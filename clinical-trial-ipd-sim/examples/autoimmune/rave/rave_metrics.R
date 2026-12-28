@@ -109,6 +109,13 @@ rave_run_dag_gates <- function(crfs) {
     multi_withdrawn = sort(D[vapply(D, function(u) (wc[u] %||% 0) > 1, logical(1))]),
     pass = isTRUE(setequal(D, W) && all(vapply(D, function(u) (as.integer(wc[u]) %||% 0L) == 1L, logical(1)))))
 
+  # Gate 7 (issue #181): first-dose guarantee — every randomized subject has an EX row and V1 is never withheld
+  rave_cfg <- gate_config(crfs, prefix = "RAVE", first_dose_visit = "V1", blinded = TRUE)
+  gates$g7_first_dose_guarantee <- gate_first_dose_guarantee(rave_cfg)
+
+  # Gate 8 (issue #179): blinded AEREL realism — TRAE is a proper subset of all AEs and not arm-deterministic
+  gates$g8_aerel_realism <- gate_aerel_realism(rave_cfg)
+
   gates$all_pass <- all(vapply(gates, function(g) isTRUE(g$pass), logical(1)))
   gates
 }

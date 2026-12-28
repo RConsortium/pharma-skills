@@ -86,7 +86,8 @@ cath_visitrow <- function(key, num, day, actual) ct_rec(visit_key = key, visit_n
     if (np_random() < 1 - exp(-exp(log_hg))) {
       term <- CATH_GI_TERMS[np_integers(0L, length(CATH_GI_TERMS)) + 1L]
       onset <- sim$between(jit, prev_day, row$visit_day)
-      related <- if (patient$is_vitd) "POSSIBLE" else "UNLIKELY"
+      # #179: quadruple-blind trial — investigator causality prior depends on AE type, not true arm
+      related <- sim$sample_aerel(jit, p_related = 0.60, labels = c("POSSIBLE", "UNLIKELY"))
       row$aes[[length(row$aes) + 1L]] <- .cath_ae(patient, term, np_random() < P$ae_p_severe,
                                                   onset_day = onset, visit = row, related = related)
     }
@@ -117,7 +118,9 @@ cath_visitrow <- function(key, num, day, actual) ct_rec(visit_key = key, visit_n
     onset <- sim$between(jit, 0L, patient$discontinuation_visit_day)
     term <- if (patient$is_vitd) CATH_GI_TERMS[np_integers(0L, length(CATH_GI_TERMS)) + 1L]
             else CATH_PROC_TERMS[np_integers(0L, length(CATH_PROC_TERMS)) + 1L]
-    related <- if (patient$is_vitd) "POSSIBLE" else "UNLIKELY"
+    # #179: blinded causality conditioned on observable AE type, never on true arm
+    related <- sim$sample_aerel(jit, p_related = if (term %in% CATH_GI_TERMS) 0.60 else 0.15,
+                                labels = c("POSSIBLE", "UNLIKELY"))
     bl$aes[[length(bl$aes) + 1L]] <- .cath_ae(patient, term, severe = FALSE, onset_day = onset,
                                               visit = bl, related = related, action = "DRUG WITHDRAWN")
     disc_day <- max(disc_day, onset)

@@ -23,7 +23,7 @@ R/                         # the shared engine — never edited to add a trial
 ├── rng.R                  # numpy-compat np_* draw wrappers + new_substream() jitter stream
 ├── validate.R             # validate_config() / validate_params() — validate-only
 ├── trial_sim.R            # the TrialSim R6 base class (the whole run loop)
-├── gates.R                # shared reference realism/date-gate harness: gate_config() + run_realism_gates() (#182/#183/#184); a new trial adapts it (CATH did -> cath_gates.R)
+├── gates.R                # shared reference realism/date-gate harness: gate_config() + run_realism_gates() (#179–#184); a new trial adapts it (CATH did -> cath_gates.R)
 ├── odm.R                  # odm_build_template/odm_check_columns/odm_fill/nci_search (shell out)
 ├── render.R               # render_docs() (shell out, best-effort)
 └── calibrate.R            # calibrate() + calibration_report()
@@ -40,7 +40,11 @@ Identical for every trial; a subclass sets config and fills hooks.
 - `prefix` — CSV file prefix, e.g. `"RAVE"` -> `RAVE_CRF_DM.csv`.
 - `nct` — the ClinicalTrials.gov ID (for the manifest).
 - `sched` — the visit schedule: a list of `list(key, visitnum, day, label)`.
-- `admin_censor_day` — the data-cutoff day.
+- `admin_censor_day` — the data-cutoff day (or maximum follow-up horizon when
+  `enrollment_window > 0`).
+- `enrollment_window` / `enrollment_pattern` — optional enrollment stagger for
+  calendar-cutoff TTE trials (`0L` = fixed follow-up; `> 0` with `"uniform"` or
+  `"piecewise"` enables per-patient `ADMIN_CENSOR_DAY_i`, issue #180).
 - `emitters` — a **named** list, `form -> function(patient) -> tibble` of rows.
 - `default_n`, `default_seed` — defaults for `run()`.
 - `allowed_params` / `param_checks` — optional validate-only typo net.
@@ -61,6 +65,10 @@ Identical for every trial; a subclass sets config and fills hooks.
 - `emit_all()` — project a finished patient into CRF tibbles via `emitters`.
 - `between()` / `clamp_actual_day()` — the shared date helpers (issues #182/#183).
 - `reconcile_ae_ds()` — the AE<->disposition traceability fix (issue #184).
+- `sample_aerel()` — blinded / open-label investigator `AEREL` sampling from the
+  independent `jit` substream (issue #179).
+- `sample_enrollment_offset()` / `stagger_admin_censor()` — per-patient staggered
+  administrative censoring for calendar-cutoff TTE trials from `jit` (issue #180).
 - `write_manifest()` / `write_dag_json()` — the run bundle files.
 
 ## The three hooks a subclass implements
@@ -134,14 +142,16 @@ Each trial provides `run_dag_gates(crfs_dir)` returning a list with a boolean
 CSVs**, never internal state. `run()` calls them fail-closed and `stop()`s the
 build unless `all_pass`.
 
-- **RAVE** — `rave_metrics.R`: gates `g1`..`g6` (AE<->lab linkage,
+- **RAVE** — `rave_metrics.R`: gates `g1`..`g8` (AE<->lab linkage,
   arm->myelosuppression, within-patient GI correlation, endpoint-is-trajectory,
-  stratifier sign, AE<->DS traceability), plus `RAVE_TARGETS` and `RAVE_TOL = 0.07`.
-- **CATH** — `cath_gates.R`: four date/traceability gates (visit-date variance,
-  AE-onset dispersion, continuous discontinuation, AE<->DS traceability) + four
-  causal gates (endpoint-from-trajectory, arm->mediator direction, stratifier
-  sign, frailty-cluster correlation), plus a high-N confirmation diagnostic for
-  the checks that are under-powered at N=82.
+  stratifier sign, AE<->DS traceability #184, first-dose guarantee #181, blinded
+  `AEREL` realism #179), plus `RAVE_TARGETS` and `RAVE_TOL = 0.07`.
+- **CATH** — `cath_gates.R`: realism/traceability gates (visit-date variance #183,
+  AE-onset dispersion #182, continuous discontinuation #183, AE<->DS traceability
+  #184, first-dose guarantee #181, blinded `AEREL` realism #179) + four causal
+  gates (endpoint-from-trajectory, arm->mediator direction, stratifier sign,
+  frailty-cluster correlation) + logical consistency, plus a high-N confirmation
+  diagnostic for the checks that are under-powered at N=82.
 
 ## ODM / render / NCI search — shell out to vendored Python
 
