@@ -25,6 +25,12 @@ RAVE_SOC <- list(
 )
 STEROID_AES <- c("Hyperglycaemia", "Cushingoid", "Insomnia")
 SEV_WORD    <- c("MILD", "MODERATE", "SEVERE", "LIFE-THREATENING")
+RAVE_AEREL_LABELS <- c("RELATED", "POSSIBLY RELATED", "NOT RELATED")
+# #179: blinded investigator causality priors P(related | AE_type), independent of true arm (see §6.3)
+RAVE_NONLAB_AEREL_P <- c(
+  Nausea = 0.70, Vomiting = 0.70, Diarrhoea = 0.70, Alopecia = 0.70, Rash = 0.70, Fatigue = 0.70,
+  Arthralgia = 0.50, Headache = 0.50, Cough = 0.50
+)
 
 # build one AE record as an environment so reconcile_ae_ds can change AEACN in place later. onset_day is issue #182.
 rave_ae <- function(patient, name, grade, related, action, day, key, serious = NULL, onset_day = NULL) {
@@ -152,7 +158,10 @@ rave_simulate_trajectory <- function(sim, patient, jit) {
     for (gs in grade_specs) {
       g <- gs$grader(gs$val)
       if (g >= 1 && np_random() < P[[gs$repkey]][[as.character(min(g, 4L))]]) {
-        rel <- if (cyc_active || aza_active || g >= 2) "RELATED" else "POSSIBLY RELATED"
+        # #179: blinded investigator AEREL depends on observable AE type/grade, never on true arm
+        rel <- sim$sample_aerel(jit, p_related = if (g >= 2L) 0.85 else 0.65,
+                                labels = RAVE_AEREL_LABELS,
+                                related_split = if (g >= 2L) 0.70 else 0.30)
         act <- if (g >= 3 && (cyc_active || aza_active)) "DOSE REDUCED" else "DOSE NOT CHANGED"
         aes[[length(aes) + 1L]] <- rave_ae(patient, gs$name, g, rel, act, day, key, serious = (g >= 4), onset_day = actual_day)
       }
@@ -163,18 +172,21 @@ rave_simulate_trajectory <- function(sim, patient, jit) {
     if (np_random() < min(0.6, exp(log_hi))) {
       serious <- np_random() < P$p_infect_serious
       g <- if (serious) 3L else (if (np_random() < 0.6) 1L else 2L)
-      aes[[length(aes) + 1L]] <- rave_ae(patient, "Infection", g, "POSSIBLY RELATED", "DOSE NOT CHANGED",
+      rel <- sim$sample_aerel(jit, p_related = 0.70, labels = RAVE_AEREL_LABELS, related_split = 0.30)
+      aes[[length(aes) + 1L]] <- rave_ae(patient, "Infection", g, rel, "DOSE NOT CHANGED",
                                          day, key, serious = serious, onset_day = sim$between(jit, interval_start, day))
     }
     # 5b'. serious disease-related event
     if (np_random() < P$infect_base_haz_serious_disease * exp(0.5 * fr$f_relapse + P$serious_disease_rtx * is_rtx)) {
-      aes[[length(aes) + 1L]] <- rave_ae(patient, "Vasculitis-related event", 3L, "NOT RELATED", "DOSE NOT CHANGED",
+      rel <- sim$sample_aerel(jit, p_related = 0.10, labels = c("POSSIBLY RELATED", "NOT RELATED"))
+      aes[[length(aes) + 1L]] <- rave_ae(patient, "Vasculitis-related event", 3L, rel, "DOSE NOT CHANGED",
                                          day, key, serious = TRUE, onset_day = sim$between(jit, interval_start, day))
     }
     # 5c. infusion reaction (only on real RTX infusions)
     if (rtx_infusion && np_random() < P$infusion_rxn_haz) {
       g <- if (np_random() < 0.8) 2L else 3L
-      aes[[length(aes) + 1L]] <- rave_ae(patient, "Infusion related reaction", g, "RELATED",
+      rel <- sim$sample_aerel(jit, p_related = 0.85, labels = RAVE_AEREL_LABELS, related_split = 0.75)
+      aes[[length(aes) + 1L]] <- rave_ae(patient, "Infusion related reaction", g, rel,
                                          if (g < 3) "DOSE NOT CHANGED" else "DRUG INTERRUPTED", day, key, onset_day = actual_day)
     }
     # 5d. steroid AEs
@@ -182,7 +194,8 @@ rave_simulate_trajectory <- function(sim, patient, jit) {
       ph <- P$steroid_ae_per_mg * pred * exp(P$steroid_ae_frailty * fr$f_steroid)
       for (nm in STEROID_AES) {
         if (np_random() < min(0.5, ph)) {
-          aes[[length(aes) + 1L]] <- rave_ae(patient, nm, if (np_random() < 0.8) 1L else 2L, "RELATED",
+          rel <- sim$sample_aerel(jit, p_related = 0.80, labels = RAVE_AEREL_LABELS, related_split = 0.65)
+          aes[[length(aes) + 1L]] <- rave_ae(patient, nm, if (np_random() < 0.8) 1L else 2L, rel,
                                              "DOSE NOT CHANGED", day, key, onset_day = sim$between(jit, interval_start, day))
         }
       }
@@ -195,17 +208,22 @@ rave_simulate_trajectory <- function(sim, patient, jit) {
       if (np_random() < min(0.9, 1 - exp(-exp(log_h)))) {
         severe <- np_random() < spec$psev
         g <- if (severe) (if (np_random() < 0.85) 3L else 4L) else (if (np_random() < 0.65) 1L else 2L)
-        aes[[length(aes) + 1L]] <- rave_ae(patient, name, g, "POSSIBLY RELATED", "DOSE NOT CHANGED",
+        p_rel <- unname(RAVE_NONLAB_AEREL_P[name]); if (is.na(p_rel)) p_rel <- 0.60
+        rel <- sim$sample_aerel(jit, p_related = p_rel, labels = RAVE_AEREL_LABELS,
+                                related_split = if (p_rel >= 0.70) 0.35 else 0.25)
+        aes[[length(aes) + 1L]] <- rave_ae(patient, name, g, rel, "DOSE NOT CHANGED",
                                            day, key, onset_day = sim$between(jit, interval_start, day))
         ae_hist[[name]] <- TRUE
       }
     }
     if (any(vapply(aes, function(a) identical(a$AESER, "Y"), logical(1)))) patient$serious_ae <- 1L
 
-    # 6. dose modification
+    # 6. dose modification (#181: first-dose invariant — Cycle 1 Day 1 is never withheld or reduced)
     dose_action <- "NONE"
-    if ((cyc_active || aza_active) && (leuko_grade(wbc) >= 3 || neutro_grade(anc) >= 3)) dose_action <- "REDUCED"
-    if ((rtx_infusion || rtx_placebo_inf) && wbc < 3.0) dose_action <- "WITHHELD"
+    if (day > 1L) {
+      if ((cyc_active || aza_active) && (leuko_grade(wbc) >= 3 || neutro_grade(anc) >= 3)) dose_action <- "REDUCED"
+      if ((rtx_infusion || rtx_placebo_inf) && wbc < 3.0) dose_action <- "WITHHELD"
+    }
 
     # save this visit's row (the aes are environments, updated later by reconcile)
     traj[[length(traj) + 1L]] <- list(

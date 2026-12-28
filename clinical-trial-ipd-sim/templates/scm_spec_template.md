@@ -291,7 +291,7 @@ For **every** AE preferred term in the published trial table:
   AE per AE-discontinued patient, chosen as the most recent serious AE on/before
   last contact. This realizes the existing AE→withdrawal→discontinuation edge; it
   is a projection, not a fresh draw. Add the AE↔DS set-equality validation gate from
-  `templates/verify_realism.py`, run on the EMITTED CSVs and keyed on the reason field
+  `R/gates.R` (`gate_ae_ds_traceability()`), run on the EMITTED CSVs and keyed on the reason field
   (`DSTERM`): a patient who discontinues for an AE and later dies keeps `DSTERM` = "ADVERSE EVENT"
   (the disposition *code* may be DEATH), so the emit layer must preserve that reason or the gate
   correctly fails.
@@ -311,7 +311,9 @@ For **every** AE preferred term in the published trial table:
   ≈ 0.80; general AEs with a known drug signal (fatigue, rash) ≈ 0.70; high-background AEs
   (arthralgia, headache) ≈ 0.50. Slight arm modulation (`+0.10` active / `−0.05` control) is
   allowed **only** in open-label trials. This keeps treatment-related AEs a proper subset of all
-  AEs. Source: `model: blinding principle (issue #179)` · Evidence: "in a double-blind trial,
+  AEs. Use `sim$sample_aerel(jit, ...)` on `TrialSim` (draws from the independent `jit` substream
+  so calibrated main-stream draws are never shifted) and wire `gate_aerel_realism()` from `R/gates.R`.
+  Source: `model: blinding principle (issue #179)` · Evidence: "in a double-blind trial,
   investigators assess causality without knowing assignment."
 
 ### 6.4 Dose modifications
@@ -319,6 +321,23 @@ For **every** AE preferred term in the published trial table:
 - Strictly rule-based per protocol's dose-mod table. Dose modifications
   are descendants of AEs; never make them parents of AEs.
 - Document the protocol's hold/resume/withdraw thresholds.
+
+#### 6.4.1 First-Dose Invariant (issue #181)
+
+Every randomized, as-treated subject MUST receive at least one dose of study treatment
+(**Cycle 1 Day 1** / first dosing visit) before any dose-modification logic (`WITHHELD`,
+`REDUCED`, `INTERRUPTED`) can execute. Eligibility is already enforced at screening (`L₀`);
+sampling baseline/Day-1 labs and immediately evaluating toxicity holds at Day 1 produces
+as-treated patients whose first dose is withheld (zero exposure on study).
+
+- **Structural ordering rule**: within the first dosing visit, administer the initial dose
+  unconditionally, OR guard all dose-modification checks with `cycle > 1` / `day > 1L` so
+  Cycle 1 Day 1 is never withheld or reduced.
+- **Validation gate**: wire `gate_first_dose_guarantee()` from `R/gates.R` against the
+  emitted `DM` and `EX` CSVs (verifies every randomized subject has an `EX` row and zero
+  subjects have their first dose withheld).
+  Source: `model: first-dose invariant (issue #181)` · Evidence: "all randomized as-treated
+  subjects receive Cycle 1 Day 1 dosing before dose-modification rules apply."
 
 ### 6.5 ECOG performance status — oncology trials only
 
@@ -437,10 +456,13 @@ Calibration: the **median** of `ADMIN_CENSOR_DAY_i` should equal the published m
 its range should span `[min_followup, max_followup]` from the publication.
 
 Scope: this applies to **calendar-cutoff** designs (e.g. oncology OS/PFS). Trials whose endpoints
-are anchored to each patient's own randomization with a fixed follow-up duration (as in RAVE) have
-no such point mass and may keep a constant administrative cap. Source: `model: staggered-enrollment
-design (issue #180)` · Evidence: "all censored patients having identical follow-up time is
-structurally incorrect."
+are anchored to each patient's own randomization with a fixed follow-up duration (as in RAVE/CATH)
+have no such point mass and may keep a constant administrative cap (`enrollment_window = 0`).
+In `TrialSim`, set `enrollment_window` (> 0 days) and `enrollment_pattern` (`"uniform"` or
+`"piecewise"`), call `sim$stagger_admin_censor(jit)` per subject (drawn from the independent `jit`
+substream), and wire `gate_censoring_dispersion()` from `R/gates.R` (`calendar_cutoff = TRUE`).
+Source: `model: staggered-enrollment design (issue #180)` · Evidence: "all censored patients
+having identical follow-up time is structurally incorrect."
 
 ---
 
@@ -547,9 +569,17 @@ Before running step 5 (forward simulation), verify:
 - [ ] Identifiability checklist (§11) is signed off
 - [ ] Nominal day drives all logic + endpoints; a separate per-patient jitter RNG produces the
       recorded day, and symptomatic-AE onsets fall between visits (issues #182/#183)
-- [ ] The four date/traceability gates are wired from `templates/verify_realism.py` (visit-date
-      variance #183, AE-onset dispersion #182, continuous-time discontinuation + coherence #183,
-      AE↔DS traceability #184) and run against the WRITTEN CSVs — never internal engine state
+- [ ] The realism/traceability gates are wired from `R/gates.R` (visit-date variance #183,
+      AE-onset dispersion #182, continuous-time discontinuation + coherence #183, AE↔DS
+      traceability #184, first-dose guarantee #181, blinded `AEREL` realism #179, and
+      censoring dispersion #180 for calendar-cutoff TTE trials) and run against the WRITTEN
+      CSVs — never internal engine state
+- [ ] First-dose invariant (§6.4.1, issue #181) is enforced: dose-modification logic is disabled
+      at Cycle 1 Day 1 (`day > 1L` / `cycle > 1` guard) so every as-treated patient receives ≥1 dose
+- [ ] Blinded `AEREL` (§6.3, issue #179) is sampled via `sim$sample_aerel(jit, ...)` from
+      AE-type priors independent of true arm (slight arm modulation only in open-label trials)
+- [ ] For calendar-cutoff TTE trials (§7.4, issue #180), `enrollment_window > 0` and
+      `sim$stagger_admin_censor(jit)` produce patient-specific `ADMIN_CENSOR_DAY_i`
 - [ ] AE-driven discontinuation reason (`DSTERM` = "ADVERSE EVENT") is preserved on the emitted
       disposition even when the disposition code is DEATH (discontinued-for-AE-then-died patients),
       so the AE↔DS gate holds

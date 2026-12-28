@@ -112,7 +112,9 @@ issue #183a); all logic below runs on the **nominal** day.
 ### Adverse events
 
 Lab AEs are the CTCAE grade of the lab value (deterministic grade, stochastic reporting), onset on the
-(jittered) blood-draw day. Symptomatic AEs draw onset **between visits** via `sim.between(...)` (#182).
+(jittered) blood-draw day. Symptomatic AEs draw onset **between visits** via `sim$between(...)` (#182).
+Investigator causality (`AEREL`) is drawn from the independent `jit` substream via `sim$sample_aerel(...)`
+using AE-type/grade priors independent of true arm (double-blind trial, #179).
 
 | Node | Parents | Equation | Source | Evidence |
 |---|---|---|---|---|
@@ -130,7 +132,7 @@ ANC ≥1.5/1.0/0.5/0.2 · Anaemia HGB ≥10/8/6.5 · Thrombocytopenia PLT ≥75/
 
 | Node | Parents | Equation | Source | Evidence |
 |---|---|---|---|---|
-| `dose_action[t]` | `cyc/aza_active`, `WBC/ANC`, `rtx_infusion` | Reduce CYC/AZA if Gr≥3 leukopenia/neutropenia; withhold infusion if pre-infusion WBC < 3.0 | `ctgov: protocolSection` | Dose modified for cytopenia / pre-infusion WBC (protocol) |
+| `dose_action[t]` | `cyc/aza_active`, `WBC/ANC`, `rtx_infusion`, `day > 1` | Disabled at Cycle 1 Day 1 (`V1`, first-dose invariant #181); for `day > 1`, reduce CYC/AZA if Gr≥3 leukopenia/neutropenia and withhold infusion if pre-infusion WBC < 3.0 | `ctgov: protocolSection`; `model: first-dose invariant (#181)` | Dose modified for cytopenia / pre-infusion WBC after initial dose (protocol) |
 | `crossover[t]` | `remit_ever`, `visit` | Non-remitters may cross over in V5–V8 w.p. 0.10 | `ctgov: protocolSection (blinded crossover)` | Protocol allowed crossover for treatment failures |
 | `discontinuation_day` | `f_dropout`, `serious_ae`, `flare` | `Bern(σ(−5.2 + 0.5·f_dropout + 0.7·1{serious_ae} + 1.5·1{severe flare}))`; day sampled **continuously** in (prev visit, this visit], **floored at the triggering serious-AE onset** (#183b) | `ctgov: resultsSection`; `model: _base.TrialSim` | Non-completion RTX 9.1% / CYC 10.2% (target); continuous-time + cause-floored exit inherited from TrialSim |
 

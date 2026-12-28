@@ -9,6 +9,8 @@
 #   clamp_actual_day() recorded visit day = nominal + jitter          (GH issue #183)
 #   reconcile_ae_ds()  make the disposition reason and the "drug       (GH issue #184)
 #                      withdrawn" AE record agree
+#   sample_aerel()    blinded / open-label investigator AEREL draw    (GH issue #179)
+#   stagger_admin_censor() per-patient enrollment-stagger censor day  (GH issue #180)
 #
 # The main RNG is R's global stream (set.seed(seed) in run()); the trial hooks draw from it via the
 # np_* wrappers in rng.R. The date-jitter stream (new_substream, rng.R) is separate, so the #182/#183
@@ -27,7 +29,9 @@ TrialSim <- R6Class("TrialSim", public = list(
   prefix = NULL,            # CSV file prefix, e.g. "RAVE" -> RAVE_CRF_DM.csv
   nct = NULL,               # ClinicalTrials.gov ID for the manifest; NULL -> "n/a"
   sched = NULL,             # visit schedule: list of list(key=, visitnum=, day=, label=)
-  admin_censor_day = NULL,  # data-cutoff day
+  admin_censor_day = NULL,  # data-cutoff day (or max follow-up horizon when enrollment_window > 0)
+  enrollment_window = 0L,   # calendar-cutoff stagger window in days (0 = fixed follow-up; issue #180)
+  enrollment_pattern = "uniform", # "uniform" or "piecewise" (ramp-up / plateau / wind-down)
   emitters = NULL,          # named list: form -> function(patient) -> tibble of rows
   default_n = NULL,
   default_seed = NULL,
@@ -155,6 +159,61 @@ TrialSim <- R6Class("TrialSim", public = list(
     if (day <= 1) return(as.integer(day))
     jittered <- day + round(jit$draw(function() np_normal(0, sd)))
     as.integer(max(prev_actual + 1L, min(jittered, next_nom - 1L)))
+  },
+
+  # #179: investigator causality assessment (AEREL), drawn from the independent `jit` substream so
+  # adding/changing attribution never shifts the main calibrated RNG stream. In blinded trials
+  # (open_label = FALSE, default), P(related) depends ONLY on AE type/timing priors and is
+  # conditionally independent of true arm. Slight arm modulation (+0.10/-0.05) is permitted only
+  # when open_label = TRUE. Supports 2-level labels c(related, unrelated) or 3-level labels
+  # c(definite_related, possible_related, unrelated) split by `related_split`.
+  sample_aerel = function(jit, p_related, labels = c("RELATED", "NOT RELATED"),
+                          open_label = FALSE, is_active = FALSE,
+                          arm_shift = c(0.10, -0.05), related_split = 0.5) {
+    p <- p_related
+    if (isTRUE(open_label)) p <- p + if (isTRUE(is_active)) arm_shift[1] else arm_shift[2]
+    p <- clip(p, 0.0, 1.0)
+    u <- jit$draw(np_random)
+    if (length(labels) == 2L) {
+      if (u < p) labels[1] else labels[2]
+    } else if (length(labels) == 3L) {
+      split <- clip(related_split, 0.0, 1.0)
+      if (u < p * split) labels[1] else if (u < p) labels[2] else labels[3]
+    } else {
+      stop("sample_aerel: labels must have length 2 or 3", call. = FALSE)
+    }
+  },
+
+  # #180: per-patient enrollment offset and staggered administrative censoring day for
+  # calendar-cutoff time-to-event trials: ADMIN_CENSOR_DAY_i = max_followup_day - enrollment_offset_i.
+  # Uses the independent `jit` substream so main-stream calibrated draws are never shifted.
+  # Fixed-follow-up trials keep enrollment_window = 0 (returns constant max_followup_day).
+  sample_enrollment_offset = function(jit, enrollment_window = self$enrollment_window,
+                                      pattern = self$enrollment_pattern) {
+    if (is.null(enrollment_window) || enrollment_window <= 0) return(0L)
+    u <- jit$draw(np_random)
+    x <- if (identical(pattern, "uniform")) {
+      u
+    } else if (identical(pattern, "piecewise")) {
+      # symmetric trapezoidal enrollment: 25% ramp-up, 50% plateau, 25% wind-down (exact inverse CDF)
+      if (u < 1 / 6) {
+        0.25 * sqrt(6 * u)
+      } else if (u <= 5 / 6) {
+        0.25 + 0.75 * (u - 1 / 6)
+      } else {
+        1.0 - 0.25 * sqrt(6 * (1.0 - u))
+      }
+    } else {
+      stop("sample_enrollment_offset: pattern must be 'uniform' or 'piecewise'", call. = FALSE)
+    }
+    as.integer(round(x * enrollment_window))
+  },
+
+  stagger_admin_censor = function(jit, max_followup_day = self$admin_censor_day,
+                                  enrollment_window = self$enrollment_window,
+                                  pattern = self$enrollment_pattern) {
+    offset <- self$sample_enrollment_offset(jit, enrollment_window, pattern)
+    as.integer(max(1L, round(max_followup_day - offset)))
   },
 
   # #184: a patient whose disposition reason is an adverse event carries exactly one AE flagged

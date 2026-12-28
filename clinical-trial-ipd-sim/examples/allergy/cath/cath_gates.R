@@ -123,11 +123,15 @@ cath_gate_frailty_cluster <- function(crfs, min_r = 0.2) {
 }
 
 cath_run_dag_gates <- function(crfs) {
+  cath_cfg <- gate_config(crfs, nominal_days = CATH_NOMINAL_DAYS, prefix = "CATH",
+                          blinded = TRUE, nominal_by_visit = CATH_NOMINAL_BY_VISIT)
   gates <- list(
     g_visit_date_variance        = cath_gate_visit_date_variance(crfs),
     g_ae_onset_dispersion        = cath_gate_ae_onset_dispersion(crfs),
     g_discontinuation_continuous = cath_gate_discontinuation_continuous(crfs),
     g_ae_ds_traceability         = cath_gate_ae_ds_traceability(crfs),
+    g_first_dose_guarantee       = gate_first_dose_guarantee(cath_cfg),
+    g_aerel_realism              = gate_aerel_realism(cath_cfg),
     g_endpoint_derived_from_trajectory = cath_gate_endpoint_derived(crfs),
     g_arm_mediator_direction     = cath_gate_arm_mediator(crfs),
     g_stratifier_sign            = cath_gate_stratifier_sign(crfs),
@@ -138,8 +142,13 @@ cath_run_dag_gates <- function(crfs) {
   gates
 }
 
-# diagnostic: re-run the gates that are under-powered at N=82 (#182/#184) on a larger cohort
-cath_run_high_n_confirmation <- function(crfs) list(
-  crfs_dir = crfs,
-  g_ae_onset_dispersion = cath_gate_ae_onset_dispersion(crfs),
-  g_ae_ds_traceability = cath_gate_ae_ds_traceability(crfs))
+# diagnostic: re-run the gates that are under-powered at N=82 (#179/#182/#184) on a larger cohort
+cath_run_high_n_confirmation <- function(crfs) {
+  cath_cfg <- gate_config(crfs, nominal_days = CATH_NOMINAL_DAYS, prefix = "CATH",
+                          blinded = TRUE, nominal_by_visit = CATH_NOMINAL_BY_VISIT)
+  list(
+    crfs_dir = crfs,
+    g_ae_onset_dispersion = cath_gate_ae_onset_dispersion(crfs),
+    g_ae_ds_traceability = cath_gate_ae_ds_traceability(crfs),
+    g_aerel_realism = gate_aerel_realism(cath_cfg))
+}
